@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Undo
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +35,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +47,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import com.hexeditor.ui.components.BookmarkAddDialog
@@ -92,18 +95,24 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
+            TopAppBar(
+                windowInsets = TopAppBarDefaults.windowInsets,
                 title = {
                     Column {
                         Text(
                             vm.fileName.ifBlank { "Hex Editor" },
                             style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         if (vm.fileSize > 0) {
                             Text(
                                 statusLine(vm),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -184,7 +193,6 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     HexGrid(
                         fileSize = vm.fileSize,
                         cursor = vm.cursor,
-                        bytesPerRow = vm.bytesPerRow,
                         revision = vm.revision,
                         readRow = { o, l -> vm.readWindow(o, l) },
                         onTapByte = { vm.moveTo(it) },
@@ -198,7 +206,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                                 showEdit = true
                             }
                         },
-                        onVisibleFirstRow = { /* could show scroll-position hint */ },
+                        onBytesPerRowChanged = { vm.bytesPerRow = it },
                         scrollToOffset = pendingScroll,
                         onScrolled = { pendingScroll = null },
                     )
@@ -275,9 +283,16 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
 private fun statusLine(vm: HexEditorViewModel): String {
     val size = vm.fileSize
     val cur = vm.cursor
-    val dirty = if (vm.dirty) "●" else " "
-    val ro = if (!vm.writable) " [read-only]" else ""
-    return "$dirty  cursor 0x${cur.toString(16).uppercase()}  of  0x${size.toString(16).uppercase()} ($size B)$ro"
+    val dirty = if (vm.dirty) "● " else ""
+    val ro = if (!vm.writable) " RO" else ""
+    return "${dirty}0x${cur.toString(16).uppercase()} / 0x${size.toString(16).uppercase()}  ${humanSize(size)}$ro"
+}
+
+private fun humanSize(n: Long): String = when {
+    n < 1024 -> "$n B"
+    n < 1024L * 1024 -> "%.1f KB".format(n / 1024.0)
+    n < 1024L * 1024 * 1024 -> "%.1f MB".format(n / (1024.0 * 1024))
+    else -> "%.2f GB".format(n / (1024.0 * 1024 * 1024))
 }
 
 @Composable

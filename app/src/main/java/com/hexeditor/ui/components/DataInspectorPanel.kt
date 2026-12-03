@@ -39,12 +39,13 @@ fun DataInspectorPanel(
         Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Offset 0x${inspected.offset.toString(16).uppercase()}",
-                style = MaterialTheme.typography.bodyLarge,
+                "0x${inspected.offset.toString(16).uppercase()}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
             )
             Spacer(Modifier.weight(1f))
             AssistChip(
@@ -53,9 +54,9 @@ fun DataInspectorPanel(
                 leadingIcon = { Icon(Icons.Default.SwapHoriz, null) },
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         HorizontalDivider()
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         Grid2(
             "binary" to inspected.binary,
@@ -70,9 +71,9 @@ fun DataInspectorPanel(
             "float32" to inspected.float32,
             "float64" to inspected.float64,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         HorizontalDivider()
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         LabeledLine("ASCII", inspected.ascii)
         LabeledLine("UTF-8", inspected.utf8)
         LabeledLine("UTF-16", inspected.utf16)
@@ -82,7 +83,7 @@ fun DataInspectorPanel(
 @Composable
 private fun Grid2(vararg pairs: Pair<String, String>) {
     val rows = pairs.toList().chunked(2)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         for (row in rows) {
             Row(Modifier.fillMaxWidth()) {
                 for ((i, pair) in row.withIndex()) {
@@ -97,15 +98,19 @@ private fun Grid2(vararg pairs: Pair<String, String>) {
 
 @Composable
 private fun LabeledValue(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             label,
+            modifier = Modifier.width(56.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -115,16 +120,16 @@ private fun LabeledValue(label: String, value: String, modifier: Modifier = Modi
 
 @Composable
 private fun LabeledLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
         Text(
             label,
-            modifier = Modifier.width(72.dp),
+            modifier = Modifier.width(56.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
