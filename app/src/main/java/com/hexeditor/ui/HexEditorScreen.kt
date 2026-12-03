@@ -187,7 +187,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                         bytesPerRow = vm.bytesPerRow,
                         revision = vm.revision,
                         readRow = { o, l -> vm.readWindow(o, l) },
-                        onTapByte = { vm.setCursor(it) },
+                        onTapByte = { vm.moveTo(it) },
                         onLongPressByte = {
                             editingCursor = it
                             scope.launch {
@@ -226,10 +226,10 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             offset = editingCursor,
             onDismiss = { showEdit = false },
             onConfirm = { b, advance ->
-                vm.setCursor(editingCursor)
+                vm.moveTo(editingCursor)
                 vm.editByteAtCursor(b)
                 if (advance && editingCursor + 1 < vm.fileSize) {
-                    vm.setCursor(editingCursor + 1)
+                    vm.moveTo(editingCursor + 1)
                 }
                 showEdit = false
             },
@@ -263,7 +263,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             BookmarksSheet(
                 bookmarks = vm.bookmarks.items,
                 onJump = {
-                    vm.setCursor(it)
+                    vm.moveTo(it)
                     showBookmarks = false
                 },
                 onRemove = { vm.bookmarks.remove(it) },

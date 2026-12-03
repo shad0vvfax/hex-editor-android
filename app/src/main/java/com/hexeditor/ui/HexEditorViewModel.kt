@@ -85,13 +85,13 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         data
     }
 
-    fun setCursor(offset: Long) {
+    fun moveTo(offset: Long) {
         if (fileSize == 0L) return
         cursor = offset.coerceIn(0, (fileSize - 1).coerceAtLeast(0))
         refreshInspector()
     }
 
-    fun moveCursor(delta: Long) = setCursor(cursor + delta)
+    fun moveCursor(delta: Long) = moveTo(cursor + delta)
 
     fun editByteAtCursor(newByte: Byte) = viewModelScope.launch {
         val f = file ?: return@launch
@@ -138,7 +138,7 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
             toast = "Offset out of range"
             return false
         }
-        setCursor(value)
+        moveTo(value)
         return true
     }
 
@@ -152,7 +152,7 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                     else Search.findPrev(f, edits, pattern, cursor, caseInsensitive)
                 }
                 if (found >= 0) {
-                    setCursor(found)
+                    moveTo(found)
                     toast = "Found at 0x${found.toString(16).uppercase()}"
                 } else {
                     toast = "Not found"
