@@ -115,9 +115,8 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         val wantedStart = (viewportStart - halfMargin).coerceAtLeast(0)
         val wantedEnd = (viewportStart + viewportBytes + halfMargin).coerceAtMost(total)
         // Already covered?
-        if (!snap.read(viewportStart.coerceIn(0, total - 1), 1).isNullOrEmpty()) {
-            if (wantedStart >= snap.start && wantedEnd <= snap.end) return
-        }
+        val probe = snap.byteAt(viewportStart.coerceIn(0, total - 1))
+        if (probe != null && wantedStart >= snap.start && wantedEnd <= snap.end) return
         val desiredStart = (viewportStart - chunkBytes / 2).coerceIn(0, (total - 1).coerceAtLeast(0))
         val desiredLen = chunkBytes.toLong().coerceAtMost(total - desiredStart).toInt()
         if (cacheFillJob?.isActive == true && abs(pendingFillStart - desiredStart) < chunkBytes / 4) {
