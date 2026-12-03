@@ -1,0 +1,304 @@
+package com.hexeditor.ui
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.FindInPage
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
+import com.hexeditor.ui.components.BookmarkAddDialog
+import com.hexeditor.ui.components.BookmarksSheet
+import com.hexeditor.ui.components.DataInspectorPanel
+import com.hexeditor.ui.components.EditByteDialog
+import com.hexeditor.ui.components.GotoDialog
+import com.hexeditor.ui.components.HexGrid
+import com.hexeditor.ui.components.SearchBar
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var showSearch by remember { mutableStateOf(false) }
+    var showGoto by remember { mutableStateOf(false) }
+    var showEdit by remember { mutableStateOf(false) }
+    var showBookmarkAdd by remember { mutableStateOf(false) }
+    var showInspector by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var pendingScroll by remember { mutableStateOf<Long?>(null) }
+    var editingCursor by remember { mutableStateOf(0L) }
+    var currentHex by remember { mutableStateOf("00") }
+
+    val openLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(vm::open) }
+
+    val saveAsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri -> uri?.let(vm::save) }
+
+    // Snackbar toasts
+    LaunchedEffect(vm.toast) {
+        vm.toast?.let {
+            snackbar.showSnackbar(it)
+            vm.toast = null
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            vm.fileName.ifBlank { "Hex Editor" },
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        if (vm.fileSize > 0) {
+                            Text(
+                                statusLine(vm),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = { openLauncher.launch(arrayOf("*/*")) }) {
+                        Icon(Icons.Default.FileOpen, "Open")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showSearch = true }, enabled = vm.fileSize > 0) {
+                        Icon(Icons.Default.FindInPage, "Search")
+                    }
+                    IconButton(onClick = { showGoto = true }, enabled = vm.fileSize > 0) {
+                        Icon(Icons.Default.Place, "Go to")
+                    }
+                    IconButton(onClick = { showInspector = true }, enabled = vm.fileSize > 0) {
+                        Icon(Icons.Default.Info, "Data inspector")
+                    }
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(Icons.Default.MoreVert, "More")
+                    }
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Undo") },
+                            enabled = vm.edits.canUndo,
+                            leadingIcon = { Icon(Icons.Default.Undo, null) },
+                            onClick = { vm.undo(); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Redo") },
+                            enabled = vm.edits.canRedo,
+                            leadingIcon = { Icon(Icons.Default.Redo, null) },
+                            onClick = { vm.redo(); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Bookmark at cursor") },
+                            leadingIcon = { Icon(Icons.Default.BookmarkAdd, null) },
+                            onClick = { showBookmarkAdd = true; showMenu = false },
+                            enabled = vm.fileSize > 0,
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Bookmarks…") },
+                            leadingIcon = { Icon(Icons.Default.Bookmark, null) },
+                            onClick = { showBookmarks = true; showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (vm.littleEndian) "Endianness: LE → BE" else "Endianness: BE → LE") },
+                            onClick = { vm.toggleEndianness(); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Save as…") },
+                            leadingIcon = { Icon(Icons.Default.Save, null) },
+                            enabled = vm.fileSize > 0,
+                            onClick = {
+                                saveAsLauncher.launch(vm.fileName)
+                                showMenu = false
+                            },
+                        )
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (showSearch && vm.fileSize > 0) {
+                SearchBar(
+                    onClose = { showSearch = false },
+                    onSearch = { bytes, forward, ci -> vm.search(bytes, forward, ci) },
+                )
+            }
+            Box(Modifier.fillMaxSize()) {
+                if (vm.fileSize == 0L) {
+                    EmptyState { openLauncher.launch(arrayOf("*/*")) }
+                } else {
+                    HexGrid(
+                        fileSize = vm.fileSize,
+                        cursor = vm.cursor,
+                        bytesPerRow = vm.bytesPerRow,
+                        revision = vm.revision,
+                        readRow = { o, l -> vm.readWindow(o, l) },
+                        onTapByte = { vm.setCursor(it) },
+                        onLongPressByte = {
+                            editingCursor = it
+                            scope.launch {
+                                val b = vm.readWindow(it, 1)
+                                currentHex = if (b.isNotEmpty())
+                                    "%02X".format(b[0].toInt() and 0xFF)
+                                else "00"
+                                showEdit = true
+                            }
+                        },
+                        onVisibleFirstRow = { /* could show scroll-position hint */ },
+                        scrollToOffset = pendingScroll,
+                        onScrolled = { pendingScroll = null },
+                    )
+                }
+            }
+        }
+    }
+
+    // Auto-scroll to cursor when it changes outside the visible region.
+    LaunchedEffect(vm.cursor, vm.revision) {
+        pendingScroll = vm.cursor
+    }
+
+    if (showGoto) {
+        GotoDialog(
+            onDismiss = { showGoto = false },
+            onConfirm = { input ->
+                if (vm.gotoOffset(input)) showGoto = false
+            },
+        )
+    }
+    if (showEdit) {
+        EditByteDialog(
+            currentHex = currentHex,
+            offset = editingCursor,
+            onDismiss = { showEdit = false },
+            onConfirm = { b, advance ->
+                vm.setCursor(editingCursor)
+                vm.editByteAtCursor(b)
+                if (advance && editingCursor + 1 < vm.fileSize) {
+                    vm.setCursor(editingCursor + 1)
+                }
+                showEdit = false
+            },
+        )
+    }
+    if (showBookmarkAdd) {
+        BookmarkAddDialog(
+            offset = vm.cursor,
+            onDismiss = { showBookmarkAdd = false },
+            onConfirm = { label ->
+                vm.addBookmarkAtCursor(label)
+                showBookmarkAdd = false
+            },
+        )
+    }
+    if (showInspector) {
+        val sheetState = rememberModalBottomSheetState()
+        ModalBottomSheet(
+            onDismissRequest = { showInspector = false },
+            sheetState = sheetState,
+        ) {
+            DataInspectorPanel(vm.inspected, onToggleEndian = vm::toggleEndianness)
+        }
+    }
+    if (showBookmarks) {
+        val sheetState = rememberModalBottomSheetState()
+        ModalBottomSheet(
+            onDismissRequest = { showBookmarks = false },
+            sheetState = sheetState,
+        ) {
+            BookmarksSheet(
+                bookmarks = vm.bookmarks.items,
+                onJump = {
+                    vm.setCursor(it)
+                    showBookmarks = false
+                },
+                onRemove = { vm.bookmarks.remove(it) },
+            )
+        }
+    }
+}
+
+private fun statusLine(vm: HexEditorViewModel): String {
+    val size = vm.fileSize
+    val cur = vm.cursor
+    val dirty = if (vm.dirty) "●" else " "
+    val ro = if (!vm.writable) " [read-only]" else ""
+    return "$dirty  cursor 0x${cur.toString(16).uppercase()}  of  0x${size.toString(16).uppercase()} ($size B)$ro"
+}
+
+@Composable
+private fun EmptyState(onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "Hex Editor",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Open a file to start. Supports search (hex/text), byte-level editing, data inspector, bookmarks, undo/redo.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.padding(8.dp))
+        IconButton(onClick = onOpen) {
+            Icon(Icons.Default.FileOpen, "Open file")
+        }
+    }
+}

@@ -1,0 +1,133 @@
+package com.hexeditor.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hexeditor.data.InspectedValues
+
+/** Compact data inspector shown in a bottom sheet. Space-efficient grid. */
+@Composable
+fun DataInspectorPanel(
+    inspected: InspectedValues?,
+    onToggleEndian: () -> Unit,
+) {
+    if (inspected == null) {
+        Text("No file open", Modifier.padding(16.dp))
+        return
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Offset 0x${inspected.offset.toString(16).uppercase()}",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Spacer(Modifier.weight(1f))
+            AssistChip(
+                onClick = onToggleEndian,
+                label = { Text(if (inspected.littleEndian) "LE" else "BE") },
+                leadingIcon = { Icon(Icons.Default.SwapHoriz, null) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(8.dp))
+
+        Grid2(
+            "binary" to inspected.binary,
+            "int8" to inspected.int8,
+            "uint8" to inspected.uint8,
+            "int16" to inspected.int16,
+            "uint16" to inspected.uint16,
+            "int32" to inspected.int32,
+            "uint32" to inspected.uint32,
+            "int64" to inspected.int64,
+            "uint64" to inspected.uint64,
+            "float32" to inspected.float32,
+            "float64" to inspected.float64,
+        )
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(8.dp))
+        LabeledLine("ASCII", inspected.ascii)
+        LabeledLine("UTF-8", inspected.utf8)
+        LabeledLine("UTF-16", inspected.utf16)
+    }
+}
+
+@Composable
+private fun Grid2(vararg pairs: Pair<String, String>) {
+    val rows = pairs.toList().chunked(2)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (row in rows) {
+            Row(Modifier.fillMaxWidth()) {
+                for ((i, pair) in row.withIndex()) {
+                    LabeledValue(label = pair.first, value = pair.second, modifier = Modifier.weight(1f))
+                    if (i == 0 && row.size > 1) Spacer(Modifier.width(8.dp))
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledValue(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LabeledLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(
+            label,
+            modifier = Modifier.width(72.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
