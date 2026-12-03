@@ -9,11 +9,13 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hexeditor.data.Bookmarks
+import com.hexeditor.data.ChunkCache
 import com.hexeditor.data.DataInspector
 import com.hexeditor.data.EditBuffer
 import com.hexeditor.data.HexFile
 import com.hexeditor.data.InspectedValues
 import com.hexeditor.data.Search
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -46,7 +48,18 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     var revision by mutableStateOf(0)
         private set
 
+    /** Reactive version of the byte cache; changes make rows recompose. */
+    var cacheVersion by mutableStateOf(0)
+        private set
+
+    private val cache = ChunkCache()
+    private var cacheFillJob: Job? = null
+    private var pendingFillStart = -1L
+    private val chunkBytes = 512 * 1024
+
     private var inspectJob: Job? = null
+
+    fun snapshot(): ChunkCache.Snapshot = cache.snapshot()
 
     fun open(uri: Uri) = viewModelScope.launch {
         busy = true
@@ -64,6 +77,9 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                 bookmarks.clear()
                 dirty = false
                 revision++
+                cache.invalidate()
+                cacheVersion = cache.version
+                ensureCovers(0L, chunkBytes)
                 refreshInspector()
                 try {
                     getApplication<Application>().contentResolver
@@ -77,12 +93,44 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Blocking read of a window. Call off the main thread. */
+    /** Blocking read of a window. Call off the main thread. Used by edit/save paths. */
     suspend fun readWindow(offset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {
         val f = file ?: return@withContext ByteArray(0)
         val data = f.read(offset, length)
         edits.applyTo(data, offset)
         data
+    }
+
+    /**
+     * Make sure the cache covers the given viewport, prefetching one chunk
+     * around it. Rows then read from the cache synchronously — no disk I/O
+     * per scroll frame.
+     */
+    fun ensureCovers(viewportStart: Long, viewportBytes: Int) {
+        val f = file ?: return
+        val total = fileSize
+        if (total == 0L) return
+        val halfMargin = chunkBytes / 4
+        val snap = cache.snapshot()
+        val wantedStart = (viewportStart - halfMargin).coerceAtLeast(0)
+        val wantedEnd = (viewportStart + viewportBytes + halfMargin).coerceAtMost(total)
+        // Already covered?
+        if (!snap.read(viewportStart.coerceIn(0, total - 1), 1).isNullOrEmpty()) {
+            if (wantedStart >= snap.start && wantedEnd <= snap.end) return
+        }
+        val desiredStart = (viewportStart - chunkBytes / 2).coerceIn(0, (total - 1).coerceAtLeast(0))
+        val desiredLen = chunkBytes.toLong().coerceAtMost(total - desiredStart).toInt()
+        if (cacheFillJob?.isActive == true && abs(pendingFillStart - desiredStart) < chunkBytes / 4) {
+            return // a close-enough fill is already in flight
+        }
+        cacheFillJob?.cancel()
+        pendingFillStart = desiredStart
+        cacheFillJob = viewModelScope.launch(Dispatchers.IO) {
+            val data = f.read(desiredStart, desiredLen)
+            edits.applyTo(data, desiredStart)
+            cache.fill(desiredStart, data)
+            withContext(Dispatchers.Main) { cacheVersion = cache.version }
+        }
     }
 
     fun moveTo(offset: Long) {
@@ -109,20 +157,23 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         edits.set(cursor, newByte, original)
         dirty = edits.isDirty
         revision++
+        if (cache.patchByte(cursor, newByte)) cacheVersion = cache.version
         refreshInspector()
     }
 
     fun undo() {
-        edits.undo() ?: return
+        val change = edits.undo() ?: return
         dirty = edits.isDirty
         revision++
+        if (cache.patchByte(change.offset, change.from)) cacheVersion = cache.version
         refreshInspector()
     }
 
     fun redo() {
-        edits.redo() ?: return
+        val change = edits.redo() ?: return
         dirty = edits.isDirty
         revision++
+        if (cache.patchByte(change.offset, change.to)) cacheVersion = cache.version
         refreshInspector()
     }
 

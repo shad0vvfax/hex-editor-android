@@ -194,7 +194,8 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                         fileSize = vm.fileSize,
                         cursor = vm.cursor,
                         revision = vm.revision,
-                        readRow = { o, l -> vm.readWindow(o, l) },
+                        cacheVersion = vm.cacheVersion,
+                        cacheSnapshot = { vm.snapshot() },
                         onTapByte = { vm.moveTo(it) },
                         onLongPressByte = {
                             editingCursor = it
@@ -207,6 +208,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             }
                         },
                         onBytesPerRowChanged = { vm.bytesPerRow = it },
+                        onViewportChanged = { first, bytes -> vm.ensureCovers(first, bytes) },
                         scrollToOffset = pendingScroll,
                         onScrolled = { pendingScroll = null },
                     )
