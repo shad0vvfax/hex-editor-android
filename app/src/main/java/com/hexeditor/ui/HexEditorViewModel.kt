@@ -82,7 +82,7 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     var hexFontSize by mutableStateOf(prefs.hexFontSize)
         private set
 
-    fun setHexFontSize(v: Int) {
+    fun changeHexFontSize(v: Int) {
         val clamped = v.coerceIn(UserPrefs.MIN_FONT, UserPrefs.MAX_FONT)
         hexFontSize = clamped
         prefs.hexFontSize = clamped

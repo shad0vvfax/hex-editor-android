@@ -325,7 +325,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             min = UserPrefs.MIN_FONT,
             max = UserPrefs.MAX_FONT,
             onDismiss = { showFontSize = false },
-            onApply = { v -> vm.setHexFontSize(v); showFontSize = false },
+            onApply = { v -> vm.changeHexFontSize(v); showFontSize = false },
         )
     }
     if (showBookmarkAdd) {
