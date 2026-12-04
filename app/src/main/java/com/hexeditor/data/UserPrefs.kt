@@ -18,7 +18,7 @@ class UserPrefs(ctx: Context) {
 
     companion object {
         private const val KEY_FONT = "hex_font_size"
-        const val DEFAULT_FONT = 13
+        const val DEFAULT_FONT = 16
         const val MIN_FONT = 10
         const val MAX_FONT = 22
     }

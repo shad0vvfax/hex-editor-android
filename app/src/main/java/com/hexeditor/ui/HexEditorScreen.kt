@@ -57,7 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import com.hexeditor.ui.components.BookmarkAddDialog
 import com.hexeditor.ui.components.BookmarksSheet
-import com.hexeditor.ui.components.DataInspectorPanel
+import com.hexeditor.ui.components.InspectorPane
 import com.hexeditor.ui.components.EditByteDialog
 import com.hexeditor.data.UserPrefs
 import com.hexeditor.ui.components.FillSelectionDialog
@@ -140,8 +140,16 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     IconButton(onClick = { showGoto = true }, enabled = vm.fileSize > 0) {
                         Icon(Icons.Default.Place, "Go to")
                     }
-                    IconButton(onClick = { showInspector = true }, enabled = vm.fileSize > 0) {
-                        Icon(Icons.Default.Info, "Data inspector")
+                    IconButton(
+                        onClick = { showInspector = !showInspector },
+                        enabled = vm.fileSize > 0,
+                    ) {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = "Data inspector",
+                            tint = if (showInspector) MaterialTheme.colorScheme.primary
+                            else androidx.compose.ui.graphics.Color.Unspecified,
+                        )
                     }
                     IconButton(onClick = { showMenu = true }) {
                         Icon(Icons.Default.MoreVert, "More")
@@ -260,6 +268,13 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     )
                 }
             }
+            if (showInspector && vm.fileSize > 0) {
+                InspectorPane(
+                    inspected = vm.inspected,
+                    onToggleEndian = vm::toggleEndianness,
+                    onClose = { showInspector = false },
+                )
+            }
             vm.selectionRange?.let { range ->
                 SelectionBar(
                     size = vm.selectionSize,
@@ -338,15 +353,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             },
         )
     }
-    if (showInspector) {
-        val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
-            onDismissRequest = { showInspector = false },
-            sheetState = sheetState,
-        ) {
-            DataInspectorPanel(vm.inspected, onToggleEndian = vm::toggleEndianness)
-        }
-    }
+    // (inspector is rendered inline as a pinned pane; see the Column above)
     if (showBookmarks) {
         val sheetState = rememberModalBottomSheetState()
         ModalBottomSheet(
