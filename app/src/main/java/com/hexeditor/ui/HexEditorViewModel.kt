@@ -223,22 +223,26 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     fun startSelection(at: Long) {
         selectionAnchor = at.coerceIn(0, (fileSize - 1).coerceAtLeast(0))
         selectionEnd = selectionAnchor
+        refreshInspector()
     }
 
     fun extendSelection(to: Long) {
         if (selectionAnchor == null) selectionAnchor = to
         selectionEnd = to.coerceIn(0, (fileSize - 1).coerceAtLeast(0))
+        refreshInspector()
     }
 
     fun clearSelection() {
         selectionAnchor = null
         selectionEnd = null
+        refreshInspector()
     }
 
     fun selectAll() {
         if (fileSize == 0L) return
         selectionAnchor = 0L
         selectionEnd = fileSize - 1
+        refreshInspector()
     }
 
     /** Fill the current selection (or do nothing if empty) with [b]. */
@@ -386,13 +390,18 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
             inspected = null
             return
         }
+        val range = selectionRange
+        val startOffset = range?.first ?: cursor
+        val selSize = if (range != null) range.last - range.first + 1 else 0L
+        // Enough bytes for numeric decoders (8) and a decent string preview.
+        val wantBytes = if (range != null) selSize.coerceAtMost(256L).toInt() else 8
         inspectJob = viewModelScope.launch {
             val window = withContext(Dispatchers.IO) {
-                val data = f.read(cursor, 8)
-                edits.applyTo(data, cursor)
+                val data = f.read(startOffset, wantBytes)
+                edits.applyTo(data, startOffset)
                 data
             }
-            inspected = DataInspector.inspect(window, cursor, littleEndian)
+            inspected = DataInspector.inspect(window, startOffset, littleEndian, selSize)
         }
     }
 

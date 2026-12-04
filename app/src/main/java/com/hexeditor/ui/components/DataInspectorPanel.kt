@@ -42,12 +42,20 @@ fun DataInspectorPanel(
             .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "0x${inspected.offset.toString(16).uppercase()}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-            )
-            Spacer(Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "0x${inspected.offset.toString(16).uppercase()}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                )
+                if (inspected.selectionSize > 0) {
+                    Text(
+                        "Selection: ${inspected.selectionSize} byte${if (inspected.selectionSize == 1L) "" else "s"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             AssistChip(
                 onClick = onToggleEndian,
                 label = { Text(if (inspected.littleEndian) "LE" else "BE") },
@@ -77,6 +85,14 @@ fun DataInspectorPanel(
         LabeledLine("ASCII", inspected.ascii)
         LabeledLine("UTF-8", inspected.utf8)
         LabeledLine("UTF-16", inspected.utf16)
+
+        if (inspected.selectionSize > 0) {
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(6.dp))
+            LabeledLine("CRC32", inspected.crc32)
+            LabeledLine("byte Σ", inspected.byteSum)
+        }
     }
 }
 
