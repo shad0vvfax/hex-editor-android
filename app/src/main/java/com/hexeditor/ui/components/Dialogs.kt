@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -93,6 +94,90 @@ fun EditByteDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+fun FillSelectionDialog(
+    selectionSize: Long,
+    onDismiss: () -> Unit,
+    onFillByte: (Byte) -> Unit,
+    onWriteBytes: (ByteArray) -> Unit,
+) {
+    var mode by remember { mutableStateOf(FillMode.Fill) }
+    var value by remember { mutableStateOf("") }
+
+    val cleaned = value.filter { it != ' ' && it != ':' && it != '-' && it != ',' && !it.isWhitespace() }
+    val valid = when (mode) {
+        FillMode.Fill -> cleaned.length == 2 && cleaned.all { Character.digit(it, 16) >= 0 }
+        FillMode.Write -> cleaned.isNotEmpty() && cleaned.length % 2 == 0 &&
+            cleaned.all { Character.digit(it, 16) >= 0 }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit $selectionSize byte${if (selectionSize == 1L) "" else "s"}") },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.FilterChip(
+                        selected = mode == FillMode.Fill,
+                        onClick = { mode = FillMode.Fill },
+                        label = { Text("Fill with byte") },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    androidx.compose.material3.FilterChip(
+                        selected = mode == FillMode.Write,
+                        onClick = { mode = FillMode.Write },
+                        label = { Text("Write bytes") },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { s -> value = s.uppercase() },
+                    singleLine = mode == FillMode.Fill,
+                    label = {
+                        Text(if (mode == FillMode.Fill) "Byte (00..FF)" else "Hex bytes (e.g. DE AD BE EF)")
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (mode == FillMode.Write && selectionSize > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Up to $selectionSize bytes written from the selection start.",
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = {
+                    val bytes = parseHexBytes(cleaned) ?: return@TextButton
+                    if (mode == FillMode.Fill) onFillByte(bytes[0]) else onWriteBytes(bytes)
+                },
+            ) { Text("Apply") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+enum class FillMode { Fill, Write }
+
+private fun parseHexBytes(cleaned: String): ByteArray? {
+    if (cleaned.isEmpty() || cleaned.length % 2 != 0) return null
+    val out = ByteArray(cleaned.length / 2)
+    var i = 0
+    while (i < cleaned.length) {
+        val hi = Character.digit(cleaned[i], 16)
+        val lo = Character.digit(cleaned[i + 1], 16)
+        if (hi < 0 || lo < 0) return null
+        out[i / 2] = ((hi shl 4) or lo).toByte()
+        i += 2
+    }
+    return out
 }
 
 @Composable

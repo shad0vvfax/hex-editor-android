@@ -1,9 +1,9 @@
 package com.hexeditor.data
 
 /**
- * Overlays single-byte overwrites on top of the original file.
- * Supports undo / redo. Same-size edits only (no insert/delete),
- * which keeps all offsets stable and search / goto consistent.
+ * Overlays byte overwrites on top of the original file. Supports undo
+ * and redo; a batch (e.g. a selection fill) is one undo step. Same-size
+ * edits only — offsets stay stable so search and goto remain consistent.
  */
 class EditBuffer {
     private val edits = HashMap<Long, Byte>()
@@ -11,7 +11,8 @@ class EditBuffer {
     private val undoStack = ArrayDeque<Change>()
     private val redoStack = ArrayDeque<Change>()
 
-    data class Change(val offset: Long, val from: Byte, val to: Byte)
+    data class Op(val offset: Long, val from: Byte, val to: Byte)
+    data class Change(val ops: List<Op>)
 
     val isDirty: Boolean get() = edits.isNotEmpty()
     val editedCount: Int get() = edits.size
@@ -20,33 +21,60 @@ class EditBuffer {
 
     fun get(offset: Long): Byte? = edits[offset]
 
-    /** Record [originalByte] so undo can restore it even after save. */
-    fun set(offset: Long, newByte: Byte, originalByte: Byte) {
-        if (newByte == originalByte) {
-            if (edits.remove(offset) != null) {
-                undoStack.addLast(Change(offset, originalByte, originalByte))
-                redoStack.clear()
-            }
-            return
-        }
-        val prev = edits[offset] ?: originalByte
-        edits[offset] = newByte
-        original.putIfAbsent(offset, originalByte)
-        undoStack.addLast(Change(offset, prev, newByte))
+    /** Record a single byte edit. */
+    fun set(offset: Long, newByte: Byte, originalByte: Byte): Change? {
+        val op = applyOne(offset, newByte, originalByte) ?: return null
+        val change = Change(listOf(op))
+        undoStack.addLast(change)
         redoStack.clear()
+        return change
+    }
+
+    /**
+     * Record a batch of edits as one undo step. [triples] is a list of
+     * (offset, newByte, originalByte). No-op entries are kept out of the
+     * change so undo/redo doesn't visit them.
+     */
+    fun setBatch(triples: List<Triple<Long, Byte, Byte>>): Change? {
+        if (triples.isEmpty()) return null
+        val ops = ArrayList<Op>(triples.size)
+        for ((off, nb, ob) in triples) {
+            applyOne(off, nb, ob)?.let(ops::add)
+        }
+        if (ops.isEmpty()) return null
+        val change = Change(ops)
+        undoStack.addLast(change)
+        redoStack.clear()
+        return change
+    }
+
+    private fun applyOne(offset: Long, newByte: Byte, originalByte: Byte): Op? {
+        val prev = edits[offset] ?: originalByte
+        if (newByte == prev) return null
+        if (newByte == originalByte) edits.remove(offset)
+        else {
+            edits[offset] = newByte
+            original.putIfAbsent(offset, originalByte)
+        }
+        return Op(offset, prev, newByte)
     }
 
     fun undo(): Change? {
         val change = undoStack.removeLastOrNull() ?: return null
-        if (change.from == original[change.offset]) edits.remove(change.offset)
-        else edits[change.offset] = change.from
+        for (op in change.ops) {
+            if (op.from == original[op.offset]) edits.remove(op.offset)
+            else edits[op.offset] = op.from
+        }
         redoStack.addLast(change)
         return change
     }
 
     fun redo(): Change? {
         val change = redoStack.removeLastOrNull() ?: return null
-        edits[change.offset] = change.to
+        for (op in change.ops) {
+            if (op.to == original[op.offset]) edits.remove(op.offset)
+            else edits[op.offset] = op.to
+        }
         undoStack.addLast(change)
         return change
     }

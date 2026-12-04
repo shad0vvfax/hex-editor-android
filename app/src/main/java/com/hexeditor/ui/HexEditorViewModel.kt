@@ -1,6 +1,9 @@
 package com.hexeditor.ui
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -44,6 +47,23 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     var inspected by mutableStateOf<InspectedValues?>(null)
         private set
 
+    var selectionAnchor by mutableStateOf<Long?>(null)
+        private set
+    var selectionEnd by mutableStateOf<Long?>(null)
+        private set
+
+    val hasSelection: Boolean get() = selectionAnchor != null && selectionEnd != null
+
+    val selectionRange: LongRange?
+        get() {
+            val a = selectionAnchor ?: return null
+            val b = selectionEnd ?: return null
+            return if (a <= b) a..b else b..a
+        }
+
+    val selectionSize: Long
+        get() = selectionRange?.let { it.last - it.first + 1 } ?: 0L
+
     /** Reactive revision — bumped whenever file content or edits change. */
     var revision by mutableStateOf(0)
         private set
@@ -77,6 +97,8 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                 bookmarks.clear()
                 dirty = false
                 revision++
+                selectionAnchor = null
+                selectionEnd = null
                 cache.invalidate()
                 cacheVersion = cache.version
                 ensureCovers(0L, chunkBytes)
@@ -143,15 +165,8 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     fun editByteAtCursor(newByte: Byte) = viewModelScope.launch {
         val f = file ?: return@launch
         val original = withContext(Dispatchers.IO) {
-            val existing = edits.get(cursor)
-            if (existing != null) {
-                // Need the true original; read without overlay
-                val raw = f.read(cursor, 1)
-                if (raw.isNotEmpty()) raw[0] else newByte
-            } else {
-                val raw = f.read(cursor, 1)
-                if (raw.isNotEmpty()) raw[0] else newByte
-            }
+            val raw = f.read(cursor, 1)
+            if (raw.isNotEmpty()) raw[0] else newByte
         }
         edits.set(cursor, newByte, original)
         dirty = edits.isDirty
@@ -164,7 +179,9 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         val change = edits.undo() ?: return
         dirty = edits.isDirty
         revision++
-        if (cache.patchByte(change.offset, change.from)) cacheVersion = cache.version
+        var patched = false
+        for (op in change.ops) if (cache.patchByte(op.offset, op.from)) patched = true
+        if (patched) cacheVersion = cache.version
         refreshInspector()
     }
 
@@ -172,8 +189,104 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         val change = edits.redo() ?: return
         dirty = edits.isDirty
         revision++
-        if (cache.patchByte(change.offset, change.to)) cacheVersion = cache.version
+        var patched = false
+        for (op in change.ops) if (cache.patchByte(op.offset, op.to)) patched = true
+        if (patched) cacheVersion = cache.version
         refreshInspector()
+    }
+
+    // ---------------- selection ----------------
+
+    fun startSelection(at: Long) {
+        selectionAnchor = at.coerceIn(0, (fileSize - 1).coerceAtLeast(0))
+        selectionEnd = selectionAnchor
+    }
+
+    fun extendSelection(to: Long) {
+        if (selectionAnchor == null) selectionAnchor = to
+        selectionEnd = to.coerceIn(0, (fileSize - 1).coerceAtLeast(0))
+    }
+
+    fun clearSelection() {
+        selectionAnchor = null
+        selectionEnd = null
+    }
+
+    fun selectAll() {
+        if (fileSize == 0L) return
+        selectionAnchor = 0L
+        selectionEnd = fileSize - 1
+    }
+
+    /** Fill the current selection (or do nothing if empty) with [b]. */
+    fun fillSelection(b: Byte) = viewModelScope.launch {
+        val range = selectionRange ?: return@launch
+        val f = file ?: return@launch
+        val length = (range.last - range.first + 1).toInt()
+        val originals = withContext(Dispatchers.IO) { f.read(range.first, length) }
+        val triples = ArrayList<Triple<Long, Byte, Byte>>(length)
+        for (i in 0 until originals.size) {
+            triples.add(Triple(range.first + i, b, originals[i]))
+        }
+        val change = edits.setBatch(triples)
+        dirty = edits.isDirty
+        revision++
+        if (change != null) {
+            var patched = false
+            for (op in change.ops) if (cache.patchByte(op.offset, op.to)) patched = true
+            if (patched) cacheVersion = cache.version
+        }
+        refreshInspector()
+    }
+
+    /**
+     * Overwrite bytes starting at the selection's first offset with [bytes].
+     * Stops at the selection's end (truncates) or file end.
+     */
+    fun writeBytesIntoSelection(bytes: ByteArray) = viewModelScope.launch {
+        val range = selectionRange ?: return@launch
+        val f = file ?: return@launch
+        val length = minOf(bytes.size.toLong(), range.last - range.first + 1).toInt()
+        if (length == 0) return@launch
+        val originals = withContext(Dispatchers.IO) { f.read(range.first, length) }
+        val triples = ArrayList<Triple<Long, Byte, Byte>>(length)
+        for (i in 0 until length) {
+            triples.add(Triple(range.first + i, bytes[i], originals.getOrElse(i) { bytes[i] }))
+        }
+        val change = edits.setBatch(triples)
+        dirty = edits.isDirty
+        revision++
+        if (change != null) {
+            var patched = false
+            for (op in change.ops) if (cache.patchByte(op.offset, op.to)) patched = true
+            if (patched) cacheVersion = cache.version
+        }
+        refreshInspector()
+    }
+
+    /** Copy the current selection to the clipboard as "AA BB CC …". */
+    fun copySelectionAsHex() = viewModelScope.launch {
+        val range = selectionRange ?: return@launch
+        val f = file ?: return@launch
+        val length = (range.last - range.first + 1).toInt()
+        if (length > 1 * 1024 * 1024) {
+            toast = "Selection too large to copy (${length} B)"
+            return@launch
+        }
+        val data = withContext(Dispatchers.IO) {
+            val d = f.read(range.first, length)
+            edits.applyTo(d, range.first)
+            d
+        }
+        val sb = StringBuilder(data.size * 3)
+        for ((i, b) in data.withIndex()) {
+            if (i > 0) sb.append(' ')
+            sb.append("%02X".format(b.toInt() and 0xFF))
+        }
+        val cm = getApplication<Application>()
+            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("hex", sb.toString()))
+        toast = "Copied $length byte${if (length == 1) "" else "s"}"
     }
 
     fun gotoOffset(input: String): Boolean {

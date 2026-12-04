@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Info
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,9 +58,11 @@ import com.hexeditor.ui.components.BookmarkAddDialog
 import com.hexeditor.ui.components.BookmarksSheet
 import com.hexeditor.ui.components.DataInspectorPanel
 import com.hexeditor.ui.components.EditByteDialog
+import com.hexeditor.ui.components.FillSelectionDialog
 import com.hexeditor.ui.components.GotoDialog
 import com.hexeditor.ui.components.HexGrid
 import com.hexeditor.ui.components.SearchBar
+import com.hexeditor.ui.components.SelectionBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +77,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
     var showInspector by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showFill by remember { mutableStateOf(false) }
     var pendingScroll by remember { mutableStateOf<Long?>(null) }
     var editingCursor by remember { mutableStateOf(0L) }
     var currentHex by remember { mutableStateOf("00") }
@@ -137,6 +142,34 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         DropdownMenuItem(
+                            text = { Text("Edit byte at cursor…") },
+                            leadingIcon = { Icon(Icons.Default.Edit, null) },
+                            enabled = vm.fileSize > 0,
+                            onClick = {
+                                editingCursor = vm.cursor
+                                scope.launch {
+                                    val b = vm.readWindow(vm.cursor, 1)
+                                    currentHex = if (b.isNotEmpty())
+                                        "%02X".format(b[0].toInt() and 0xFF)
+                                    else "00"
+                                    showEdit = true
+                                }
+                                showMenu = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Start selection at cursor") },
+                            leadingIcon = { Icon(Icons.Default.SelectAll, null) },
+                            enabled = vm.fileSize > 0,
+                            onClick = { vm.startSelection(vm.cursor); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Select all") },
+                            leadingIcon = { Icon(Icons.Default.SelectAll, null) },
+                            enabled = vm.fileSize > 0,
+                            onClick = { vm.selectAll(); showMenu = false },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Undo") },
                             enabled = vm.edits.canUndo,
                             leadingIcon = { Icon(Icons.Default.Undo, null) },
@@ -186,26 +219,27 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     onSearch = { bytes, forward, ci -> vm.search(bytes, forward, ci) },
                 )
             }
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (vm.fileSize == 0L) {
                     EmptyState { openLauncher.launch(arrayOf("*/*")) }
                 } else {
                     HexGrid(
                         fileSize = vm.fileSize,
                         cursor = vm.cursor,
+                        selectionRange = vm.selectionRange,
                         revision = vm.revision,
                         cacheVersion = vm.cacheVersion,
                         cacheSnapshot = { vm.snapshot() },
-                        onTapByte = { vm.moveTo(it) },
-                        onLongPressByte = {
-                            editingCursor = it
-                            scope.launch {
-                                val b = vm.readWindow(it, 1)
-                                currentHex = if (b.isNotEmpty())
-                                    "%02X".format(b[0].toInt() and 0xFF)
-                                else "00"
-                                showEdit = true
-                            }
+                        onTapByte = { off ->
+                            if (vm.hasSelection) vm.extendSelection(off)
+                            else vm.moveTo(off)
+                        },
+                        onLongPressByte = { off ->
+                            // Long-press anchors a new selection at this byte.
+                            // From there, taps extend it, or toolbar shortcuts
+                            // open the edit dialog.
+                            vm.moveTo(off)
+                            vm.startSelection(off)
                         },
                         onBytesPerRowChanged = { vm.bytesPerRow = it },
                         onViewportChanged = { first, bytes -> vm.ensureCovers(first, bytes) },
@@ -213,6 +247,17 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                         onScrolled = { pendingScroll = null },
                     )
                 }
+            }
+            vm.selectionRange?.let { range ->
+                SelectionBar(
+                    size = vm.selectionSize,
+                    startOffset = range.first,
+                    endOffset = range.last,
+                    onEdit = { showFill = true },
+                    onCopy = { vm.copySelectionAsHex() },
+                    onSelectAll = { vm.selectAll() },
+                    onClear = { vm.clearSelection() },
+                )
             }
         }
     }
@@ -243,6 +288,14 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                 }
                 showEdit = false
             },
+        )
+    }
+    if (showFill && vm.hasSelection) {
+        FillSelectionDialog(
+            selectionSize = vm.selectionSize,
+            onDismiss = { showFill = false },
+            onFillByte = { b -> vm.fillSelection(b); showFill = false },
+            onWriteBytes = { bytes -> vm.writeBytesIntoSelection(bytes); showFill = false },
         )
     }
     if (showBookmarkAdd) {
