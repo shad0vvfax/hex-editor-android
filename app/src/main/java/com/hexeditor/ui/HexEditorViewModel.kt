@@ -18,6 +18,7 @@ import com.hexeditor.data.EditBuffer
 import com.hexeditor.data.HexFile
 import com.hexeditor.data.InspectedValues
 import com.hexeditor.data.Search
+import com.hexeditor.data.UserPrefs
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,6 +77,28 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     private var cacheFillJob: Job? = null
     private var pendingFillStart = -1L
     private val chunkBytes = 512 * 1024
+
+    private val prefs = UserPrefs(app)
+    var hexFontSize by mutableStateOf(prefs.hexFontSize)
+        private set
+
+    fun setHexFontSize(v: Int) {
+        val clamped = v.coerceIn(UserPrefs.MIN_FONT, UserPrefs.MAX_FONT)
+        hexFontSize = clamped
+        prefs.hexFontSize = clamped
+    }
+
+    /** Read the selection as merged bytes (up to [maxBytes]) on IO. */
+    suspend fun readSelectionBytes(maxBytes: Int = 1024): ByteArray {
+        val f = file ?: return ByteArray(0)
+        val range = selectionRange ?: return ByteArray(0)
+        val length = minOf((range.last - range.first + 1).toInt(), maxBytes)
+        return withContext(Dispatchers.IO) {
+            val data = f.read(range.first, length)
+            edits.applyTo(data, range.first)
+            data
+        }
+    }
 
     private var inspectJob: Job? = null
 

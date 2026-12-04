@@ -28,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hexeditor.data.ChunkCache
@@ -45,26 +46,28 @@ private fun toAscii(b: Byte): Char {
     return if (c in 0x20..0x7E) c.toChar() else '·'
 }
 
-private val MonoStyle = TextStyle(
-    fontFamily = FontFamily.Monospace,
-    fontSize = 13.sp,
-    lineHeight = 15.sp,
-)
+/** Approximate monospaced glyph width in dp for a given font size in sp. */
+private fun charDp(fontSize: Int): Float = fontSize * 0.6f
 
-private const val CHAR_DP = 7.8f
-private val ByteCellWidth = (CHAR_DP * 2 + 2).dp
-private val AsciiCellWidth = CHAR_DP.dp
+/** Width of one hex byte cell ("FF" + a bit of air). */
+private fun byteCellWidth(fontSize: Int): Float = charDp(fontSize) * 2 + 2f
+
+/** Width of one ASCII cell. */
+private fun asciiCellWidth(fontSize: Int): Float = charDp(fontSize)
+
 private const val GROUP_SIZE = 8
 private val GroupGap = 6.dp
 
-private fun chooseBytesPerRow(availablePx: Float, offsetChars: Int): Int {
-    val offsetDp = offsetChars * CHAR_DP + 8f
+private fun chooseBytesPerRow(availablePx: Float, offsetChars: Int, fontSize: Int): Int {
+    val offsetDp = offsetChars * charDp(fontSize) + 8f
     val gapBeforeAscii = 8f
+    val byteDp = byteCellWidth(fontSize)
+    val asciiDp = asciiCellWidth(fontSize)
     val candidates = intArrayOf(16, 8, 4)
     for (n in candidates) {
         val groups = (n - 1) / GROUP_SIZE
         val needed = offsetDp +
-            n * (ByteCellWidth.value + AsciiCellWidth.value) +
+            n * (byteDp + asciiDp) +
             groups * GroupGap.value +
             gapBeforeAscii
         if (needed <= availablePx) return n
@@ -104,6 +107,7 @@ fun HexGrid(
     selectionRange: LongRange?,
     revision: Int,
     cacheVersion: Int,
+    fontSize: Int,
     cacheSnapshot: () -> ChunkCache.Snapshot,
     onTapByte: (offset: Long) -> Unit,
     onLongPressByte: (offset: Long) -> Unit,
@@ -115,16 +119,26 @@ fun HexGrid(
     val snap = remember(cacheVersion) { cacheSnapshot() }
     val offsetChars = fileSize.coerceAtLeast(1).toString(16).length.coerceIn(4, 12)
 
+    val monoStyle = remember(fontSize) {
+        TextStyle(
+            fontFamily = FontFamily.Monospace,
+            fontSize = fontSize.sp,
+            lineHeight = (fontSize + 2).sp,
+        )
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthDp = maxWidth.value
-        val bytesPerRow = remember(widthDp, offsetChars) {
-            chooseBytesPerRow(widthDp, offsetChars)
+        val bytesPerRow = remember(widthDp, offsetChars, fontSize) {
+            chooseBytesPerRow(widthDp, offsetChars, fontSize)
         }
         LaunchedEffect(bytesPerRow) { onBytesPerRowChanged(bytesPerRow) }
 
+        val byteCellDp = byteCellWidth(fontSize).dp
+        val asciiCellDp = asciiCellWidth(fontSize).dp
         val density = LocalDensity.current
-        val cellPx = with(density) { ByteCellWidth.toPx() }
-        val asciiPx = with(density) { AsciiCellWidth.toPx() }
+        val cellPx = with(density) { byteCellDp.toPx() }
+        val asciiPx = with(density) { asciiCellDp.toPx() }
         val gapPx = with(density) { GroupGap.toPx() }
 
         val rowCount = ((fileSize + bytesPerRow - 1) / bytesPerRow).toInt().coerceAtLeast(0)
@@ -161,6 +175,9 @@ fun HexGrid(
                     cursor = cursor,
                     selectionRange = selectionRange,
                     snapshot = snap,
+                    monoStyle = monoStyle,
+                    byteCellDp = byteCellDp,
+                    asciiCellDp = asciiCellDp,
                     cellPx = cellPx,
                     asciiPx = asciiPx,
                     gapPx = gapPx,
@@ -183,6 +200,9 @@ private fun HexRow(
     cursor: Long,
     selectionRange: LongRange?,
     snapshot: ChunkCache.Snapshot,
+    monoStyle: TextStyle,
+    byteCellDp: Dp,
+    asciiCellDp: Dp,
     cellPx: Float,
     asciiPx: Float,
     gapPx: Float,
@@ -215,7 +235,7 @@ private fun HexRow(
     ) {
         Text(
             text = offsetLabel,
-            style = MonoStyle,
+            style = monoStyle,
             color = onSurfaceVariant,
         )
         Spacer(Modifier.width(6.dp))
@@ -251,7 +271,7 @@ private fun HexRow(
 
                 Box(
                     modifier = Modifier
-                        .width(ByteCellWidth)
+                        .width(byteCellDp)
                         .background(
                             color = when {
                                 isCursor -> cursorTint
@@ -264,7 +284,7 @@ private fun HexRow(
                 ) {
                     Text(
                         text = display,
-                        style = MonoStyle,
+                        style = monoStyle,
                         fontWeight = if (isCursor) FontWeight.Bold else FontWeight.Normal,
                         color = when {
                             b == null -> onSurfaceVariant
@@ -306,7 +326,7 @@ private fun HexRow(
                     hasByte && rowOverlapsSelection && selectionRange!!.contains(globalOffset)
                 Box(
                     modifier = Modifier
-                        .width(AsciiCellWidth)
+                        .width(asciiCellDp)
                         .background(
                             color = when {
                                 isCursor -> cursorTint
@@ -318,7 +338,7 @@ private fun HexRow(
                 ) {
                     Text(
                         text = ch,
-                        style = MonoStyle,
+                        style = monoStyle,
                         color = when {
                             b == null -> onSurfaceVariant
                             isCursor -> primary

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
@@ -58,7 +59,9 @@ import com.hexeditor.ui.components.BookmarkAddDialog
 import com.hexeditor.ui.components.BookmarksSheet
 import com.hexeditor.ui.components.DataInspectorPanel
 import com.hexeditor.ui.components.EditByteDialog
+import com.hexeditor.data.UserPrefs
 import com.hexeditor.ui.components.FillSelectionDialog
+import com.hexeditor.ui.components.FontSizeDialog
 import com.hexeditor.ui.components.GotoDialog
 import com.hexeditor.ui.components.HexGrid
 import com.hexeditor.ui.components.SearchBar
@@ -78,9 +81,12 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
     var showBookmarks by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showFill by remember { mutableStateOf(false) }
+    var showFontSize by remember { mutableStateOf(false) }
     var pendingScroll by remember { mutableStateOf<Long?>(null) }
     var editingCursor by remember { mutableStateOf(0L) }
     var currentHex by remember { mutableStateOf("00") }
+    var prefillBytes by remember { mutableStateOf(ByteArray(0)) }
+    var prefillTruncated by remember { mutableStateOf(false) }
 
     val openLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -197,6 +203,11 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             onClick = { vm.toggleEndianness(); showMenu = false },
                         )
                         DropdownMenuItem(
+                            text = { Text("Font size… (${vm.hexFontSize} sp)") },
+                            leadingIcon = { Icon(Icons.Default.FormatSize, null) },
+                            onClick = { showFontSize = true; showMenu = false },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Save as…") },
                             leadingIcon = { Icon(Icons.Default.Save, null) },
                             enabled = vm.fileSize > 0,
@@ -229,6 +240,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                         selectionRange = vm.selectionRange,
                         revision = vm.revision,
                         cacheVersion = vm.cacheVersion,
+                        fontSize = vm.hexFontSize,
                         cacheSnapshot = { vm.snapshot() },
                         onTapByte = { off ->
                             if (vm.hasSelection) vm.extendSelection(off)
@@ -253,7 +265,14 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     size = vm.selectionSize,
                     startOffset = range.first,
                     endOffset = range.last,
-                    onEdit = { showFill = true },
+                    onEdit = {
+                        scope.launch {
+                            val bytes = vm.readSelectionBytes(maxBytes = 1024)
+                            prefillBytes = bytes
+                            prefillTruncated = vm.selectionSize > bytes.size
+                            showFill = true
+                        }
+                    },
                     onCopy = { vm.copySelectionAsHex() },
                     onSelectAll = { vm.selectAll() },
                     onClear = { vm.clearSelection() },
@@ -293,9 +312,20 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
     if (showFill && vm.hasSelection) {
         FillSelectionDialog(
             selectionSize = vm.selectionSize,
+            initialBytes = prefillBytes,
+            truncated = prefillTruncated,
             onDismiss = { showFill = false },
             onFillByte = { b -> vm.fillSelection(b); showFill = false },
             onWriteBytes = { bytes -> vm.writeBytesIntoSelection(bytes); showFill = false },
+        )
+    }
+    if (showFontSize) {
+        FontSizeDialog(
+            current = vm.hexFontSize,
+            min = UserPrefs.MIN_FONT,
+            max = UserPrefs.MAX_FONT,
+            onDismiss = { showFontSize = false },
+            onApply = { v -> vm.setHexFontSize(v); showFontSize = false },
         )
     }
     if (showBookmarkAdd) {
