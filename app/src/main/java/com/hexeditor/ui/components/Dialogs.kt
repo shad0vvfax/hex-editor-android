@@ -109,15 +109,17 @@ fun FillSelectionDialog(
     val initialHex = remember(initialBytes) {
         initialBytes.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
     }
+    val initialFirstByte = remember(initialBytes) {
+        initialBytes.firstOrNull()?.let { "%02X".format(it.toInt() and 0xFF) } ?: ""
+    }
     // Default to Write mode when we have a prefill (user wants to tweak
     // the existing bytes); Fill mode when the selection is empty.
     var mode by remember { mutableStateOf(if (initialBytes.isEmpty()) FillMode.Fill else FillMode.Write) }
-    var value by remember {
-        mutableStateOf(
-            if (initialBytes.isNotEmpty()) initialHex else ""
-        )
-    }
+    // Keep each mode's buffer separate so switching never loses the other one's text.
+    var fillValue by remember { mutableStateOf(initialFirstByte) }
+    var writeValue by remember { mutableStateOf(initialHex) }
 
+    val value = if (mode == FillMode.Fill) fillValue else writeValue
     val cleaned = value.filter { it != ' ' && it != ':' && it != '-' && it != ',' && !it.isWhitespace() }
     val valid = when (mode) {
         FillMode.Fill -> cleaned.length == 2 && cleaned.all { Character.digit(it, 16) >= 0 }
@@ -133,30 +135,23 @@ fun FillSelectionDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.FilterChip(
                         selected = mode == FillMode.Fill,
-                        onClick = {
-                            if (mode != FillMode.Fill) {
-                                mode = FillMode.Fill
-                                value = value.filter { Character.digit(it, 16) >= 0 }.take(2)
-                            }
-                        },
+                        onClick = { mode = FillMode.Fill },
                         label = { Text("Fill with byte") },
                     )
                     Spacer(Modifier.width(6.dp))
                     androidx.compose.material3.FilterChip(
                         selected = mode == FillMode.Write,
-                        onClick = {
-                            if (mode != FillMode.Write) {
-                                mode = FillMode.Write
-                                if (value.isEmpty() && initialHex.isNotEmpty()) value = initialHex
-                            }
-                        },
+                        onClick = { mode = FillMode.Write },
                         label = { Text("Write bytes") },
                     )
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = value,
-                    onValueChange = { s -> value = s.uppercase() },
+                    onValueChange = { s ->
+                        val up = s.uppercase()
+                        if (mode == FillMode.Fill) fillValue = up else writeValue = up
+                    },
                     singleLine = mode == FillMode.Fill,
                     maxLines = if (mode == FillMode.Fill) 1 else 6,
                     label = {
