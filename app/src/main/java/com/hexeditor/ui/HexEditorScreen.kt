@@ -32,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -68,6 +69,7 @@ import com.hexeditor.ui.components.HexGrid
 import com.hexeditor.ui.components.SearchBar
 import com.hexeditor.ui.components.SelectionBar
 import com.hexeditor.ui.components.StructurePane
+import com.hexeditor.ui.components.TemplatesSheet
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +87,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
     var showMenu by remember { mutableStateOf(false) }
     var showFill by remember { mutableStateOf(false) }
     var showFontSize by remember { mutableStateOf(false) }
+    var showTemplates by remember { mutableStateOf(false) }
     var pendingScroll by remember { mutableStateOf<Long?>(null) }
     var editingCursor by remember { mutableStateOf(0L) }
     var currentHex by remember { mutableStateOf("00") }
@@ -137,36 +140,50 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showSearch = true }, enabled = vm.fileSize > 0) {
-                        Icon(Icons.Default.FindInPage, "Search")
-                    }
-                    IconButton(onClick = { showGoto = true }, enabled = vm.fileSize > 0) {
-                        Icon(Icons.Default.Place, "Go to")
-                    }
+                    val onSurface = MaterialTheme.colorScheme.onSurface
+                    // Material 3 defaults the disabled icon colour to a very low
+                    // alpha, which is nearly invisible on dark themes. Give it
+                    // a floor so disabled toolbar buttons still read as "button".
+                    val toolbarColors = IconButtonDefaults.iconButtonColors(
+                        contentColor = onSurface,
+                        disabledContentColor = onSurface.copy(alpha = 0.55f),
+                    )
+                    IconButton(
+                        onClick = { showSearch = true },
+                        enabled = vm.fileSize > 0,
+                        colors = toolbarColors,
+                    ) { Icon(Icons.Default.FindInPage, "Search") }
+                    IconButton(
+                        onClick = { showGoto = true },
+                        enabled = vm.fileSize > 0,
+                        colors = toolbarColors,
+                    ) { Icon(Icons.Default.Place, "Go to") }
                     IconButton(
                         onClick = { showInspector = !showInspector },
                         enabled = vm.fileSize > 0,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            contentColor = if (showInspector) MaterialTheme.colorScheme.primary
+                            else onSurface,
+                            disabledContentColor = onSurface.copy(alpha = 0.55f),
+                        ),
                     ) {
-                        Icon(
-                            Icons.Default.Info,
-                            contentDescription = "Data inspector",
-                            tint = if (showInspector) MaterialTheme.colorScheme.primary
-                            else androidx.compose.ui.graphics.Color.Unspecified,
-                        )
+                        Icon(Icons.Default.Info, contentDescription = "Data inspector")
                     }
                     IconButton(
                         onClick = { showStructure = !showStructure },
                         enabled = vm.fileSize > 0,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            contentColor = when {
+                                showStructure -> MaterialTheme.colorScheme.primary
+                                vm.template != null -> MaterialTheme.colorScheme.tertiary
+                                else -> onSurface
+                            },
+                            disabledContentColor = onSurface.copy(alpha = 0.55f),
+                        ),
                     ) {
-                        Icon(
-                            Icons.Default.AccountTree,
-                            contentDescription = "Structure",
-                            tint = if (showStructure) MaterialTheme.colorScheme.primary
-                            else if (vm.template != null) MaterialTheme.colorScheme.tertiary
-                            else androidx.compose.ui.graphics.Color.Unspecified,
-                        )
+                        Icon(Icons.Default.AccountTree, contentDescription = "Structure")
                     }
-                    IconButton(onClick = { showMenu = true }) {
+                    IconButton(onClick = { showMenu = true }, colors = toolbarColors) {
                         Icon(Icons.Default.MoreVert, "More")
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
@@ -229,6 +246,11 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             text = { Text("Font size… (${vm.hexFontSize} sp)") },
                             leadingIcon = { Icon(Icons.Default.FormatSize, null) },
                             onClick = { showFontSize = true; showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Templates…") },
+                            leadingIcon = { Icon(Icons.Default.AccountTree, null) },
+                            onClick = { showTemplates = true; showMenu = false },
                         )
                         DropdownMenuItem(
                             text = { Text("Save as…") },
@@ -394,6 +416,15 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                 },
                 onRemove = { vm.bookmarks.remove(it) },
             )
+        }
+    }
+    if (showTemplates) {
+        val sheetState = rememberModalBottomSheetState()
+        ModalBottomSheet(
+            onDismissRequest = { showTemplates = false },
+            sheetState = sheetState,
+        ) {
+            TemplatesSheet(activeTemplateId = vm.template?.id)
         }
     }
 }
