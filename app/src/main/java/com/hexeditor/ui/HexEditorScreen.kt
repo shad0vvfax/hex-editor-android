@@ -246,6 +246,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                         fileSize = vm.fileSize,
                         cursor = vm.cursor,
                         selectionRange = vm.selectionRange,
+                        searchHighlight = vm.searchHighlight,
                         revision = vm.revision,
                         cacheVersion = vm.cacheVersion,
                         fontSize = vm.hexFontSize,

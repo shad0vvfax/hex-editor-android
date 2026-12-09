@@ -53,6 +53,11 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     var selectionEnd by mutableStateOf<Long?>(null)
         private set
 
+    /** Highlighted range of the most recent search hit, cleared on new
+     *  file, tap, or a fresh selection. */
+    var searchHighlight by mutableStateOf<LongRange?>(null)
+        private set
+
     val hasSelection: Boolean get() = selectionAnchor != null && selectionEnd != null
 
     val selectionRange: LongRange?
@@ -122,6 +127,7 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                 revision++
                 selectionAnchor = null
                 selectionEnd = null
+                searchHighlight = null
                 cache.invalidate()
                 cacheVersion = cache.version
                 ensureCovers(0L, chunkBytes)
@@ -180,6 +186,11 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     fun moveTo(offset: Long) {
         if (fileSize == 0L) return
         cursor = offset.coerceIn(0, (fileSize - 1).coerceAtLeast(0))
+        // A manual tap/goto implicitly dismisses a stale search highlight
+        // unless the tap lands inside it (so the user can still see where
+        // the match is after viewing the inspector, etc.).
+        val hit = searchHighlight
+        if (hit != null && cursor !in hit) searchHighlight = null
         refreshInspector()
     }
 
@@ -223,6 +234,7 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     fun startSelection(at: Long) {
         selectionAnchor = at.coerceIn(0, (fileSize - 1).coerceAtLeast(0))
         selectionEnd = selectionAnchor
+        searchHighlight = null
         refreshInspector()
     }
 
@@ -342,9 +354,14 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                     else Search.findPrev(f, edits, pattern, cursor, caseInsensitive)
                 }
                 if (found >= 0) {
+                    val last = (found + pattern.size - 1).coerceAtMost(fileSize - 1)
+                    // Set the highlight BEFORE moveTo so the "tap dismisses
+                    // the stale highlight" rule sees the fresh range.
+                    searchHighlight = found..last
                     moveTo(found)
                     toast = "Found at 0x${found.toString(16).uppercase()}"
                 } else {
+                    searchHighlight = null
                     toast = "Not found"
                 }
             } finally {

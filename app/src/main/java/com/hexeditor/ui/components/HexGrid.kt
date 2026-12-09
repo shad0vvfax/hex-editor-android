@@ -105,6 +105,7 @@ fun HexGrid(
     fileSize: Long,
     cursor: Long,
     selectionRange: LongRange?,
+    searchHighlight: LongRange?,
     revision: Int,
     cacheVersion: Int,
     fontSize: Int,
@@ -174,6 +175,7 @@ fun HexGrid(
                     fileSize = fileSize,
                     cursor = cursor,
                     selectionRange = selectionRange,
+                    searchHighlight = searchHighlight,
                     snapshot = snap,
                     monoStyle = monoStyle,
                     byteCellDp = byteCellDp,
@@ -199,6 +201,7 @@ private fun HexRow(
     fileSize: Long,
     cursor: Long,
     selectionRange: LongRange?,
+    searchHighlight: LongRange?,
     snapshot: ChunkCache.Snapshot,
     monoStyle: TextStyle,
     byteCellDp: Dp,
@@ -214,6 +217,8 @@ private fun HexRow(
     val cursorInRow = cursor in fileOffset until rowEnd
     val rowOverlapsSelection =
         selectionRange != null && selectionRange.last >= fileOffset && selectionRange.first < rowEnd
+    val rowOverlapsSearch =
+        searchHighlight != null && searchHighlight.last >= fileOffset && searchHighlight.first < rowEnd
     val rowBg = when {
         cursorInRow -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
         else -> Color.Transparent
@@ -225,6 +230,7 @@ private fun HexRow(
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val selectionTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
     val cursorTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    val searchTint = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
 
     Row(
         Modifier
@@ -266,6 +272,8 @@ private fun HexRow(
                 val isCursor = hasByte && globalOffset == cursor
                 val inSelection =
                     hasByte && rowOverlapsSelection && selectionRange!!.contains(globalOffset)
+                val inSearch =
+                    hasByte && rowOverlapsSearch && searchHighlight!!.contains(globalOffset)
 
                 if (i > 0 && i % GROUP_SIZE == 0) Spacer(Modifier.width(GroupGap))
 
@@ -276,6 +284,7 @@ private fun HexRow(
                             color = when {
                                 isCursor -> cursorTint
                                 inSelection -> selectionTint
+                                inSearch -> searchTint
                                 else -> Color.Transparent
                             },
                             shape = RoundedCornerShape(2.dp),
@@ -324,6 +333,8 @@ private fun HexRow(
                 val isCursor = hasByte && globalOffset == cursor
                 val inSelection =
                     hasByte && rowOverlapsSelection && selectionRange!!.contains(globalOffset)
+                val inSearch =
+                    hasByte && rowOverlapsSearch && searchHighlight!!.contains(globalOffset)
                 Box(
                     modifier = Modifier
                         .width(asciiCellDp)
@@ -331,6 +342,7 @@ private fun HexRow(
                             color = when {
                                 isCursor -> cursorTint
                                 inSelection -> selectionTint
+                                inSearch -> searchTint
                                 else -> Color.Transparent
                             },
                         ),
