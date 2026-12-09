@@ -15,9 +15,12 @@ import com.hexeditor.data.Bookmarks
 import com.hexeditor.data.ChunkCache
 import com.hexeditor.data.DataInspector
 import com.hexeditor.data.EditBuffer
+import com.hexeditor.data.Field
+import com.hexeditor.data.FileTemplate
 import com.hexeditor.data.HexFile
 import com.hexeditor.data.InspectedValues
 import com.hexeditor.data.Search
+import com.hexeditor.data.Templates
 import com.hexeditor.data.UserPrefs
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +50,15 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     var toast by mutableStateOf<String?>(null)
     var inspected by mutableStateOf<InspectedValues?>(null)
         private set
+
+    /** Auto-detected binary template (PNG/ELF/PE/ZIP/…) for the open file. */
+    var template by mutableStateOf<FileTemplate?>(null)
+        private set
+    var templateFields by mutableStateOf<List<Field>>(emptyList())
+        private set
+    var templateBusy by mutableStateOf(false)
+        private set
+    private var templateJob: Job? = null
 
     var selectionAnchor by mutableStateOf<Long?>(null)
         private set
@@ -132,6 +144,7 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                 cacheVersion = cache.version
                 ensureCovers(0L, chunkBytes)
                 refreshInspector()
+                detectTemplate()
                 try {
                     getApplication<Application>().contentResolver
                         .takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -255,6 +268,60 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         selectionAnchor = 0L
         selectionEnd = fileSize - 1
         refreshInspector()
+    }
+
+    /** Set the selection to an explicit offset range (used by the structure pane). */
+    fun selectRange(start: Long, endInclusive: Long) {
+        if (fileSize == 0L) return
+        val lo = start.coerceIn(0, fileSize - 1)
+        val hi = endInclusive.coerceIn(0, fileSize - 1)
+        selectionAnchor = lo
+        selectionEnd = hi
+        searchHighlight = null
+        cursor = lo
+        refreshInspector()
+    }
+
+    // ---------------- templates ----------------
+
+    private fun detectTemplate() {
+        templateJob?.cancel()
+        template = null
+        templateFields = emptyList()
+        templateBusy = true
+        val f = file ?: run { templateBusy = false; return }
+        templateJob = viewModelScope.launch {
+            try {
+                val t = Templates.detect(f) ?: run {
+                    templateBusy = false
+                    return@launch
+                }
+                template = t
+                templateFields = withContext(Dispatchers.Default) { t.parse(f, edits) }
+            } catch (t: Throwable) {
+                toast = "Template parse failed: ${t.message}"
+                templateFields = emptyList()
+            } finally {
+                templateBusy = false
+            }
+        }
+    }
+
+    /** Re-run the active template parser against the current file + edits. */
+    fun reparseTemplate() {
+        val t = template ?: return detectTemplate()
+        val f = file ?: return
+        templateJob?.cancel()
+        templateBusy = true
+        templateJob = viewModelScope.launch {
+            try {
+                templateFields = withContext(Dispatchers.Default) { t.parse(f, edits) }
+            } catch (err: Throwable) {
+                toast = "Template parse failed: ${err.message}"
+            } finally {
+                templateBusy = false
+            }
+        }
     }
 
     /** Fill the current selection (or do nothing if empty) with [b]. */

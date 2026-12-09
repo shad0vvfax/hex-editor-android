@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Save
@@ -66,6 +67,7 @@ import com.hexeditor.ui.components.GotoDialog
 import com.hexeditor.ui.components.HexGrid
 import com.hexeditor.ui.components.SearchBar
 import com.hexeditor.ui.components.SelectionBar
+import com.hexeditor.ui.components.StructurePane
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +80,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
     var showEdit by remember { mutableStateOf(false) }
     var showBookmarkAdd by remember { mutableStateOf(false) }
     var showInspector by remember { mutableStateOf(false) }
+    var showStructure by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showFill by remember { mutableStateOf(false) }
@@ -148,6 +151,18 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             Icons.Default.Info,
                             contentDescription = "Data inspector",
                             tint = if (showInspector) MaterialTheme.colorScheme.primary
+                            else androidx.compose.ui.graphics.Color.Unspecified,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showStructure = !showStructure },
+                        enabled = vm.fileSize > 0,
+                    ) {
+                        Icon(
+                            Icons.Default.AccountTree,
+                            contentDescription = "Structure",
+                            tint = if (showStructure) MaterialTheme.colorScheme.primary
+                            else if (vm.template != null) MaterialTheme.colorScheme.tertiary
                             else androidx.compose.ui.graphics.Color.Unspecified,
                         )
                     }
@@ -274,6 +289,16 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     inspected = vm.inspected,
                     onToggleEndian = vm::toggleEndianness,
                     onClose = { showInspector = false },
+                )
+            }
+            if (showStructure && vm.fileSize > 0) {
+                StructurePane(
+                    templateLabel = vm.template?.label,
+                    fields = vm.templateFields,
+                    busy = vm.templateBusy,
+                    onSelectRange = { start, end -> vm.selectRange(start, end) },
+                    onReparse = { vm.reparseTemplate() },
+                    onClose = { showStructure = false },
                 )
             }
             vm.selectionRange?.let { range ->
