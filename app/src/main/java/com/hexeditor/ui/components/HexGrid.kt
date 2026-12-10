@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -184,7 +183,7 @@ fun HexGrid(
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().padding(end = 14.dp),
+                modifier = Modifier.fillMaxSize().padding(end = 26.dp),
             ) {
                 items(count = rowCount, key = { it }) { idx ->
                     val fileOffset = idx.toLong() * bytesPerRow
@@ -213,8 +212,6 @@ fun HexGrid(
             HexScrollbar(
                 listState = listState,
                 rowCount = rowCount,
-                fileSize = fileSize,
-                bytesPerRow = bytesPerRow,
             )
         }
     }
@@ -230,8 +227,6 @@ fun HexGrid(
 private fun BoxScope.HexScrollbar(
     listState: LazyListState,
     rowCount: Int,
-    fileSize: Long,
-    bytesPerRow: Int,
 ) {
     if (rowCount <= 0) return
     val density = LocalDensity.current
@@ -259,9 +254,9 @@ private fun BoxScope.HexScrollbar(
         modifier = Modifier
             .align(Alignment.CenterEnd)
             .fillMaxHeight()
-            .width(16.dp)
+            .width(28.dp)   // wider tap target
             .onSizeChanged { trackHeightPx = it.height.toFloat() }
-            .pointerInput(rowCount, bytesPerRow, trackHeightPx) {
+            .pointerInput(rowCount, trackHeightPx) {
                 if (trackHeightPx <= 0f) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -279,54 +274,23 @@ private fun BoxScope.HexScrollbar(
                 }
             },
     ) {
-        // Track (full height)
+        // Track (full height, right-aligned).
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(4.dp)
-                .background(trackColor, RoundedCornerShape(2.dp))
+                .width(8.dp)
+                .background(trackColor, RoundedCornerShape(4.dp))
         )
-        // Thumb
+        // Thumb.
         Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .offset { IntOffset(0, thumbTopPx.roundToInt()) }
                 .height(with(density) { thumbHeightPx.toDp() })
-                .width(if (dragging) 10.dp else 6.dp)
-                .background(thumbColor, RoundedCornerShape(3.dp))
+                .width(if (dragging) 16.dp else 12.dp)
+                .background(thumbColor, RoundedCornerShape(6.dp))
         )
-        // While dragging, show a small floating label with the position.
-        // Clamp its y so the track's bottom doesn't hide it near EOF.
-        if (dragging && fileSize > 0) {
-            val approxOffset = firstIdx.toLong() * bytesPerRow
-            val pct = (firstIdx.toFloat() / maxFirst * 100).coerceIn(0f, 100f)
-            val labelHeightPx = with(density) { 22.dp.toPx() }
-            val labelXPx = with(density) { -24.dp.toPx() }
-            val labelYRaw = thumbTopPx + thumbHeightPx / 2 - labelHeightPx / 2
-            val labelY = labelYRaw.coerceIn(
-                0f,
-                (trackHeightPx - labelHeightPx).coerceAtLeast(0f),
-            )
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset { IntOffset(labelXPx.toInt(), labelY.roundToInt()) },
-                tonalElevation = 6.dp,
-                shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.primary,
-            ) {
-                Text(
-                    "0x${approxOffset.toString(16).uppercase()}  ${"%.0f".format(pct)}%",
-                    style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-        }
     }
 }
 
