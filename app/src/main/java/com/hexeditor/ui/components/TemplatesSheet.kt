@@ -46,7 +46,7 @@ fun TemplatesSheet(
         Text(
             "These parsers are compiled into the app. When you open a file, " +
                 "its first bytes are matched against each template's magic " +
-                "signature; the first hit drives the Structure pane.",
+                "signature.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -136,8 +136,7 @@ private fun describe(id: String) = when (id) {
         "COFF header → optional header (PE32/PE32+) → section table."
     "javaclass" -> "Java .class file. Header, constant pool, class / " +
         "super-class names, access flags, field + method counts."
-    "macho" -> "Mach-O (macOS / iOS). Single-arch or FAT universal; walks " +
-        "the mach header and every load command (LC_SEGMENT, LC_LOAD_DYLIB, …)."
+    "macho" -> "Mach-O (macOS / iOS). Single-arch or FAT universal."
     "dex" -> "Android DEX (Dalvik Executable). 112-byte header with the " +
         "string / type / proto / field / method / class tables and their offsets."
     "zip" -> "ZIP container — also covers APK, JAR, IPA, and Office " +
