@@ -344,7 +344,14 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     templateLabel = vm.template?.label,
                     fields = vm.templateFields,
                     busy = vm.templateBusy,
-                    onSelectRange = { start, end -> vm.selectRange(start, end) },
+                    onSelectRange = { start, end ->
+                        vm.selectRange(start, end)
+                        // Also force a scroll — vm.moveTo inside selectRange
+                        // is a no-op when the cursor already sits on `start`,
+                        // which would leave the view stationary even though
+                        // the tap chose a new field.
+                        pendingScroll = start
+                    },
                     onReparse = { vm.reparseTemplate() },
                     onClose = { showStructure = false },
                 )
