@@ -20,7 +20,9 @@ object MbrGptTemplate : FileTemplate {
         for (i in 0 until 4) {
             val base = 446L + i * 16
             val status = r.u8(base)
+            val chsBegin = r.bytes(base + 1, 3)
             val type = r.u8(base + 4)
+            val chsEnd = r.bytes(base + 5, 3)
             val lbaStart = r.u32(base + 8)
             val lbaCount = r.u32(base + 12)
             if (type == 0xEE) hasProtective = true
@@ -29,12 +31,23 @@ object MbrGptTemplate : FileTemplate {
                 base, 16,
                 if (type == 0) "empty" else "type=${partitionType(type)}  lba=$lbaStart..${lbaStart + lbaCount}",
                 note = if (status == 0x80) "bootable" else null,
+                children = listOf(
+                    Field("status", base, 1,
+                        "${hexByte(status)}  ${if (status == 0x80) "bootable" else ""}".trim()),
+                    Field("chs_begin", base + 1, 3, bytesHex(chsBegin)),
+                    Field("type", base + 4, 1, "${hexByte(type)}  ${partitionType(type)}"),
+                    Field("chs_end", base + 5, 3, bytesHex(chsEnd)),
+                    Field("lba_start", base + 8, 4, "$lbaStart (${hexBE(lbaStart, 4)})"),
+                    Field("lba_count", base + 12, 4, "$lbaCount sectors"),
+                ),
             )
         }
         out += Field(
             "MBR", 0, 512,
             if (hasProtective) "protective MBR for GPT" else "classic MBR",
-            children = parts + Field("boot signature", 510, 2, "55 AA"),
+            children = listOf(
+                Field("Boot code", 0, 446, "unparsed"),
+            ) + parts + Field("boot signature", 510, 2, "55 AA"),
         )
 
         // GPT header at LBA 1 (offset 512).
@@ -50,6 +63,10 @@ object MbrGptTemplate : FileTemplate {
                 val partEntryLba = r.u64(584)
                 val partEntries = r.u32(592).toInt()
                 val partEntrySize = r.u32(596)
+                val headerCrc = r.u32(528)
+                val reservedZero = r.u32(532)
+                val diskGuid = r.bytes(568, 16)
+                val partArrayCrc = r.u32(600)
                 out += Field(
                     "GPT header", 512, hdrSize.coerceAtMost(512),
                     "rev=${revStr(rev)}  entries=$partEntries × $partEntrySize B",
@@ -57,13 +74,17 @@ object MbrGptTemplate : FileTemplate {
                         Field("Signature", 512, 8, "EFI PART"),
                         Field("Revision", 520, 4, revStr(rev)),
                         Field("HeaderSize", 524, 4, hdrSize.toString()),
+                        Field("HeaderCRC32", 528, 4, hexBE(headerCrc, 4)),
+                        Field("Reserved", 532, 4, hexBE(reservedZero, 4), note = "must be zero"),
                         Field("MyLBA", 536, 8, myLba.toString()),
                         Field("AlternateLBA", 544, 8, altLba.toString()),
                         Field("FirstUsableLBA", 552, 8, firstUsable.toString()),
                         Field("LastUsableLBA", 560, 8, lastUsable.toString()),
+                        Field("DiskGUID", 568, 16, formatGuid(diskGuid)),
                         Field("PartitionEntryLBA", 584, 8, partEntryLba.toString()),
                         Field("NumberOfPartitionEntries", 592, 4, partEntries.toString()),
                         Field("SizeOfPartitionEntry", 596, 4, partEntrySize.toString()),
+                        Field("PartitionEntryArrayCRC32", 600, 4, hexBE(partArrayCrc, 4)),
                     ),
                 )
                 // Partition entries (cap for sanity — a real GPT has 128 reserved slots).
@@ -129,6 +150,11 @@ object MbrGptTemplate : FileTemplate {
             d1, d2, d3, u(8), u(9), u(10), u(11), u(12), u(13), u(14), u(15),
         )
     }
+
+    private fun hexByte(v: Int) = "0x%02X".format(v and 0xFF)
+
+    private fun bytesHex(b: ByteArray): String =
+        b.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
 
     private fun partitionType(t: Int) = when (t) {
         0x00 -> "empty"

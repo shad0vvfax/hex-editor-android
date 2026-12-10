@@ -77,7 +77,16 @@ object PeTemplate : FileTemplate {
                 0x10B -> "PE32"; 0x20B -> "PE32+"; 0x107 -> "ROM"
                 else -> "magic=0x${magic.toString(16)}"
             }
+            // Offset where the Windows-specific block starts: PE32 has
+            // BaseOfData (4 B); PE32+ does not.
+            val winBase = opt + if (is64) 24 else 28
+            // Offset where the data directories start (after all Windows
+            // fields). PE32 Windows block is 68 B; PE32+ is 88 B.
+            val dirBase = winBase + if (is64) 88 else 68
+            val numRva = r.u32(dirBase - 4).toInt().coerceAtLeast(0)
+
             val optKids = ArrayList<Field>()
+            // Standard fields.
             optKids += Field("Magic", opt, 2, optLabel)
             optKids += Field("MajorLinkerVersion", opt + 2, 1, r.u8(opt + 2).toString())
             optKids += Field("MinorLinkerVersion", opt + 3, 1, r.u8(opt + 3).toString())
@@ -86,16 +95,64 @@ object PeTemplate : FileTemplate {
             optKids += Field("SizeOfUninitializedData", opt + 12, 4, r.u32(opt + 12).toString())
             optKids += Field("AddressOfEntryPoint", opt + 16, 4, hexBE(r.u32(opt + 16), 4))
             optKids += Field("BaseOfCode", opt + 20, 4, hexBE(r.u32(opt + 20), 4))
+            if (!is64) optKids += Field("BaseOfData", opt + 24, 4, hexBE(r.u32(opt + 24), 4))
+            // Windows-specific fields.
             if (is64) {
-                optKids += Field("ImageBase", opt + 24, 8, hexBE(r.u64(opt + 24), 8))
+                optKids += Field("ImageBase", winBase, 8, hexBE(r.u64(winBase), 8))
             } else {
-                optKids += Field("BaseOfData", opt + 24, 4, hexBE(r.u32(opt + 24), 4))
-                optKids += Field("ImageBase", opt + 28, 4, hexBE(r.u32(opt + 28), 4))
+                optKids += Field("ImageBase", winBase, 4, hexBE(r.u32(winBase), 4))
             }
-            optKids += Field("SectionAlignment", opt + 32, 4, r.u32(opt + 32).toString())
-            optKids += Field("FileAlignment", opt + 36, 4, r.u32(opt + 36).toString())
-            optKids += Field("Subsystem", opt + if (is64) 68 else 68, 2, subsystem(r.u16(opt + 68)))
-            optKids += Field("DllCharacteristics", opt + 70, 2, hexBE(r.u16(opt + 70).toLong(), 2))
+            // After ImageBase, the layout is the same for both.
+            val w = if (is64) winBase + 8 else winBase + 4
+            optKids += Field("SectionAlignment", w, 4, r.u32(w).toString())
+            optKids += Field("FileAlignment", w + 4, 4, r.u32(w + 4).toString())
+            optKids += Field("MajorOperatingSystemVersion", w + 8, 2, r.u16(w + 8).toString())
+            optKids += Field("MinorOperatingSystemVersion", w + 10, 2, r.u16(w + 10).toString())
+            optKids += Field("MajorImageVersion", w + 12, 2, r.u16(w + 12).toString())
+            optKids += Field("MinorImageVersion", w + 14, 2, r.u16(w + 14).toString())
+            optKids += Field("MajorSubsystemVersion", w + 16, 2, r.u16(w + 16).toString())
+            optKids += Field("MinorSubsystemVersion", w + 18, 2, r.u16(w + 18).toString())
+            optKids += Field("Win32VersionValue", w + 20, 4, hexBE(r.u32(w + 20), 4))
+            optKids += Field("SizeOfImage", w + 24, 4, r.u32(w + 24).toString())
+            optKids += Field("SizeOfHeaders", w + 28, 4, r.u32(w + 28).toString())
+            optKids += Field("CheckSum", w + 32, 4, hexBE(r.u32(w + 32), 4))
+            optKids += Field("Subsystem", w + 36, 2, subsystem(r.u16(w + 36)))
+            optKids += Field("DllCharacteristics", w + 38, 2, dllCharacteristics(r.u16(w + 38)))
+            if (is64) {
+                optKids += Field("SizeOfStackReserve", w + 40, 8, r.u64(w + 40).toString())
+                optKids += Field("SizeOfStackCommit", w + 48, 8, r.u64(w + 48).toString())
+                optKids += Field("SizeOfHeapReserve", w + 56, 8, r.u64(w + 56).toString())
+                optKids += Field("SizeOfHeapCommit", w + 64, 8, r.u64(w + 64).toString())
+                optKids += Field("LoaderFlags", w + 72, 4, hexBE(r.u32(w + 72), 4))
+                optKids += Field("NumberOfRvaAndSizes", w + 76, 4, numRva.toString())
+            } else {
+                optKids += Field("SizeOfStackReserve", w + 40, 4, r.u32(w + 40).toString())
+                optKids += Field("SizeOfStackCommit", w + 44, 4, r.u32(w + 44).toString())
+                optKids += Field("SizeOfHeapReserve", w + 48, 4, r.u32(w + 48).toString())
+                optKids += Field("SizeOfHeapCommit", w + 52, 4, r.u32(w + 52).toString())
+                optKids += Field("LoaderFlags", w + 56, 4, hexBE(r.u32(w + 56), 4))
+                optKids += Field("NumberOfRvaAndSizes", w + 60, 4, numRva.toString())
+            }
+            // Data directories (16 entries, 8 B each: VirtualAddress + Size).
+            val dirsPresent = numRva.coerceAtMost(16)
+            val dirKids = ArrayList<Field>()
+            for (i in 0 until dirsPresent) {
+                val entry = dirBase + i.toLong() * 8
+                if (entry + 8 > r.size) break
+                val rva = r.u32(entry)
+                val size = r.u32(entry + 4)
+                dirKids += Field(
+                    "[$i] ${dataDirectoryName(i)}",
+                    entry, 8,
+                    "rva=${hexBE(rva, 4)}  size=$size",
+                )
+            }
+            if (dirKids.isNotEmpty()) {
+                optKids += Field(
+                    "DataDirectory", dirBase, dirsPresent.toLong() * 8,
+                    "$dirsPresent entries", children = dirKids,
+                )
+            }
             out += Field("Optional header", opt, sizeOfOptional.toLong(), optLabel, children = optKids)
         }
 
@@ -145,6 +202,42 @@ object PeTemplate : FileTemplate {
         9 -> "WinCE GUI"; 10 -> "EFI application"; 11 -> "EFI boot driver"
         12 -> "EFI runtime driver"; 13 -> "EFI ROM"; 14 -> "Xbox"; 16 -> "Windows boot"
         else -> s.toString()
+    }
+
+    private fun dataDirectoryName(i: Int) = when (i) {
+        0 -> "Export Table"
+        1 -> "Import Table"
+        2 -> "Resource Table"
+        3 -> "Exception Table"
+        4 -> "Certificate Table"
+        5 -> "Base Relocation Table"
+        6 -> "Debug"
+        7 -> "Architecture"
+        8 -> "Global Ptr"
+        9 -> "TLS Table"
+        10 -> "Load Config Table"
+        11 -> "Bound Import"
+        12 -> "IAT"
+        13 -> "Delay Import Descriptor"
+        14 -> "CLR Runtime Header"
+        15 -> "Reserved"
+        else -> "entry $i"
+    }
+
+    private fun dllCharacteristics(f: Int): String {
+        val parts = ArrayList<String>()
+        if (f and 0x0020 != 0) parts += "HIGH_ENTROPY_VA"
+        if (f and 0x0040 != 0) parts += "DYNAMIC_BASE"
+        if (f and 0x0080 != 0) parts += "FORCE_INTEGRITY"
+        if (f and 0x0100 != 0) parts += "NX_COMPAT"
+        if (f and 0x0200 != 0) parts += "NO_ISOLATION"
+        if (f and 0x0400 != 0) parts += "NO_SEH"
+        if (f and 0x0800 != 0) parts += "NO_BIND"
+        if (f and 0x1000 != 0) parts += "APPCONTAINER"
+        if (f and 0x2000 != 0) parts += "WDM_DRIVER"
+        if (f and 0x4000 != 0) parts += "GUARD_CF"
+        if (f and 0x8000 != 0) parts += "TERMINAL_SERVER_AWARE"
+        return "0x%04X  ${parts.joinToString("|").ifBlank { "" }}".format(f).trim()
     }
 
     private fun sectionFlags(f: Long): String {

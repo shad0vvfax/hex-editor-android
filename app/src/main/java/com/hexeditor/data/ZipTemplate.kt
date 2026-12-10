@@ -53,6 +53,8 @@ object ZipTemplate : FileTemplate {
             return out
         }
 
+        val thisDisk = r.u16(eocdOff + 4)
+        val diskWithCd = r.u16(eocdOff + 6)
         val diskEntries = r.u16(eocdOff + 8)
         val totalEntries = r.u16(eocdOff + 10)
         val cdSize = r.u32(eocdOff + 12)
@@ -64,7 +66,9 @@ object ZipTemplate : FileTemplate {
             "entries=$totalEntries  cd@${hexBE(cdOffset, 4)}  cdSize=$cdSize",
             children = listOf(
                 Field("Signature", eocdOff, 4, "PK\\x05\\x06"),
-                Field("DiskEntries", eocdOff + 8, 2, diskEntries.toString()),
+                Field("DiskNumber", eocdOff + 4, 2, thisDisk.toString()),
+                Field("DiskWithCd", eocdOff + 6, 2, diskWithCd.toString()),
+                Field("DiskEntries", eocdOff + 8, 2, diskEntries.toString(), note = "entries on this disk"),
                 Field("TotalEntries", eocdOff + 10, 2, totalEntries.toString()),
                 Field("CentralDirSize", eocdOff + 12, 4, cdSize.toString()),
                 Field("CentralDirOffset", eocdOff + 16, 4, hexBE(cdOffset, 4)),

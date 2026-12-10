@@ -41,13 +41,28 @@ object DexTemplate : FileTemplate {
 
         val hdrKids = listOf(
             Field("magic", 0, 8, "dex\\n$version\\0"),
-            Field("checksum", 8, 4, hexBE(checksum, 4)),
-            Field("signature", 12, 20, "SHA-1"),
+            Field("checksum", 8, 4, hexBE(checksum, 4), note = "adler32 of rest of file"),
+            Field("signature", 12, 20, "SHA-1 of rest of file"),
             Field("file_size", 32, 4, fileSize.toString()),
             Field("header_size", 36, 4, headerSize.toString()),
-            Field("endian_tag", 40, 4, if (endianTag == 0x12345678L) "LE" else hexBE(endianTag, 4)),
-            Field("link (size, off)", 44, 8, "$linkSize @ ${hexBE(linkOff, 4)}"),
+            Field("endian_tag", 40, 4, if (endianTag == 0x12345678L) "LE (0x12345678)" else hexBE(endianTag, 4)),
+            Field("link_size", 44, 4, linkSize.toString()),
+            Field("link_off", 48, 4, hexBE(linkOff, 4)),
             Field("map_off", 52, 4, hexBE(mapOff, 4)),
+            Field("string_ids_size", 56, 4, stringIdsSize.toString()),
+            Field("string_ids_off", 60, 4, hexBE(stringIdsOff, 4)),
+            Field("type_ids_size", 64, 4, typeIdsSize.toString()),
+            Field("type_ids_off", 68, 4, hexBE(typeIdsOff, 4)),
+            Field("proto_ids_size", 72, 4, protoIdsSize.toString()),
+            Field("proto_ids_off", 76, 4, hexBE(protoIdsOff, 4)),
+            Field("field_ids_size", 80, 4, fieldIdsSize.toString()),
+            Field("field_ids_off", 84, 4, hexBE(fieldIdsOff, 4)),
+            Field("method_ids_size", 88, 4, methodIdsSize.toString()),
+            Field("method_ids_off", 92, 4, hexBE(methodIdsOff, 4)),
+            Field("class_defs_size", 96, 4, classDefsSize.toString()),
+            Field("class_defs_off", 100, 4, hexBE(classDefsOff, 4)),
+            Field("data_size", 104, 4, dataSize.toString()),
+            Field("data_off", 108, 4, hexBE(dataOff, 4)),
         )
         out += Field("DEX header", 0, 112, "version=$version  size=$fileSize", children = hdrKids)
 

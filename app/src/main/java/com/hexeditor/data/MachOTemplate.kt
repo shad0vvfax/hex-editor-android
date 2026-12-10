@@ -57,10 +57,26 @@ object MachOTemplate : FileTemplate {
             val cpusub = fr.u32(base + 4)
             val off = if (is64) fr.u64(base + 8) else fr.u32(base + 8)
             val sz = if (is64) fr.u64(base + 16) else fr.u32(base + 12)
+            val align = if (is64) fr.u32(base + 24) else fr.u32(base + 16)
+            val reserved = if (is64) fr.u32(base + 28) else -1L
+            val kids = ArrayList<Field>()
+            kids += Field("cputype", base, 4, cputypeName(cputype))
+            kids += Field("cpusubtype", base + 4, 4, hex2(cpusub))
+            if (is64) {
+                kids += Field("offset", base + 8, 8, hexBE(off, 4))
+                kids += Field("size", base + 16, 8, sz.toString())
+                kids += Field("align (log2)", base + 24, 4, align.toString())
+                kids += Field("reserved", base + 28, 4, hex2(reserved))
+            } else {
+                kids += Field("offset", base + 8, 4, hexBE(off, 4))
+                kids += Field("size", base + 12, 4, sz.toString())
+                kids += Field("align (log2)", base + 16, 4, align.toString())
+            }
             archKids += Field(
                 "arch $i  ${cputypeName(cputype)}",
                 base, entry.toLong(),
-                "off=${hexBE(off, 4)}  size=$sz  sub=${hex2(cpusub)}",
+                "off=${hexBE(off, 4)}  size=$sz",
+                children = kids,
             )
         }
         out += Field("Architectures", 8, nArch.toLong() * entry, "$nArch slices", children = archKids)
@@ -76,18 +92,20 @@ object MachOTemplate : FileTemplate {
         val sizeofcmds = r.u32(20).toInt()
         val flags = r.u32(24)
         val hdrSize = if (is64) 32L else 28L
+        val hdrKids = ArrayList<Field>().apply {
+            add(Field("magic", 0, 4, if (is64) "FEEDFACF" else "FEEDFACE"))
+            add(Field("cputype", 4, 4, cputypeName(cputype)))
+            add(Field("cpusubtype", 8, 4, hex2(cpusub)))
+            add(Field("filetype", 12, 4, filetypeName(filetype)))
+            add(Field("ncmds", 16, 4, ncmds.toString()))
+            add(Field("sizeofcmds", 20, 4, sizeofcmds.toString()))
+            add(Field("flags", 24, 4, machFlags(flags)))
+            if (is64) add(Field("reserved", 28, 4, hex2(r.u32(28))))
+        }
         out += Field(
             "Mach header${if (is64) "_64" else ""}", 0, hdrSize,
             "${cputypeName(cputype)}  ${filetypeName(filetype)}  ncmds=$ncmds",
-            children = listOf(
-                Field("magic", 0, 4, if (is64) "FEEDFACF" else "FEEDFACE"),
-                Field("cputype", 4, 4, cputypeName(cputype)),
-                Field("cpusubtype", 8, 4, hex2(cpusub)),
-                Field("filetype", 12, 4, filetypeName(filetype)),
-                Field("ncmds", 16, 4, ncmds.toString()),
-                Field("sizeofcmds", 20, 4, sizeofcmds.toString()),
-                Field("flags", 24, 4, hex2(flags)),
-            ),
+            children = hdrKids,
         )
         // Load commands.
         var off = hdrSize
@@ -153,4 +171,18 @@ object MachOTemplate : FileTemplate {
     }
 
     private fun hex2(v: Long) = "0x%X".format(v)
+
+    private fun machFlags(f: Long): String {
+        val parts = ArrayList<String>()
+        if (f and 0x1L != 0L) parts += "NOUNDEFS"
+        if (f and 0x4L != 0L) parts += "DYLDLINK"
+        if (f and 0x8L != 0L) parts += "BINDATLOAD"
+        if (f and 0x10L != 0L) parts += "PREBOUND"
+        if (f and 0x20L != 0L) parts += "SPLIT_SEGS"
+        if (f and 0x80L != 0L) parts += "TWOLEVEL"
+        if (f and 0x200000L != 0L) parts += "PIE"
+        if (f and 0x400000L != 0L) parts += "DEAD_STRIPPABLE_DYLIB"
+        if (f and 0x4000000L != 0L) parts += "APP_EXTENSION_SAFE"
+        return "0x${f.toString(16)}  ${parts.joinToString("|")}".trim()
+    }
 }

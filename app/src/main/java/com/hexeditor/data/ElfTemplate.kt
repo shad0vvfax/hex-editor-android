@@ -22,12 +22,13 @@ object ElfTemplate : FileTemplate {
         val hdrSize = if (is64) 64L else 52L
 
         val identChildren = listOf(
-            Field("magic", 0, 4, "7F ELF"),
-            Field("class", 4, 1, if (is64) "64-bit" else "32-bit"),
-            Field("data", 5, 1, if (dataByte == 2) "big-endian" else "little-endian"),
-            Field("version", 6, 1, r.u8(6).toString()),
-            Field("os/abi", 7, 1, osAbi(r.u8(7))),
-            Field("abi version", 8, 1, r.u8(8).toString()),
+            Field("EI_MAG0..3", 0, 4, "7F 'E' 'L' 'F'"),
+            Field("EI_CLASS", 4, 1, if (is64) "2 (64-bit)" else "1 (32-bit)"),
+            Field("EI_DATA", 5, 1, if (dataByte == 2) "2 (big-endian)" else "1 (little-endian)"),
+            Field("EI_VERSION", 6, 1, r.u8(6).toString()),
+            Field("EI_OSABI", 7, 1, osAbi(r.u8(7))),
+            Field("EI_ABIVERSION", 8, 1, r.u8(8).toString()),
+            Field("EI_PAD", 9, 7, "padding (7 bytes)"),
         )
         out += Field("e_ident", 0, 16, "", children = identChildren)
 

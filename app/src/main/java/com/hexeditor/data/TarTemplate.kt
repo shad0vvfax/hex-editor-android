@@ -30,25 +30,41 @@ object TarTemplate : FileTemplate {
             }
             val name = r.asciiz(off, 100)
             val mode = r.asciiz(off + 100, 8)
+            val uid = r.asciiz(off + 108, 8)
+            val gid = r.asciiz(off + 116, 8)
             val sizeStr = r.bytes(off + 124, 12)
                 .toString(Charsets.US_ASCII).trim().trim('\u0000').trim()
             val size = sizeStr.toLongOrNull(8) ?: 0L
+            val mtime = r.asciiz(off + 136, 12)
+            val chksum = r.asciiz(off + 148, 8)
             val typeflag = r.u8(off + 156)
             val linkname = r.asciiz(off + 157, 100)
             val magic = r.asciiz(off + 257, 6)
+            val version = r.bytes(off + 263, 2).toString(Charsets.US_ASCII)
             val uname = r.asciiz(off + 265, 32)
             val gname = r.asciiz(off + 297, 32)
+            val devmajor = r.asciiz(off + 329, 8)
+            val devminor = r.asciiz(off + 337, 8)
+            val prefix = r.asciiz(off + 345, 155)
             val dataBlocks = ((size + 511) / 512) * 512
 
             val kids = listOf(
                 Field("name", off, 100, name),
                 Field("mode", off + 100, 8, mode),
+                Field("uid", off + 108, 8, uid),
+                Field("gid", off + 116, 8, gid),
                 Field("size", off + 124, 12, "$size ($sizeStr octal)"),
+                Field("mtime", off + 136, 12, mtime, note = "octal unix time"),
+                Field("chksum", off + 148, 8, chksum),
                 Field("typeflag", off + 156, 1, typeflagName(typeflag)),
                 Field("linkname", off + 157, 100, linkname),
                 Field("magic", off + 257, 6, magic),
+                Field("version", off + 263, 2, "\"$version\""),
                 Field("uname", off + 265, 32, uname),
                 Field("gname", off + 297, 32, gname),
+                Field("devmajor", off + 329, 8, devmajor),
+                Field("devminor", off + 337, 8, devminor),
+                Field("prefix", off + 345, 155, prefix),
             )
             out += Field(
                 "· ${if (name.isBlank()) "(empty name)" else name}",
