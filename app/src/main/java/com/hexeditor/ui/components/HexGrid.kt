@@ -297,19 +297,21 @@ private fun BoxScope.HexScrollbar(
                 .background(thumbColor, RoundedCornerShape(3.dp))
         )
         // While dragging, show a small floating label with the position.
+        // Clamp its y so the track's bottom doesn't hide it near EOF.
         if (dragging && fileSize > 0) {
             val approxOffset = firstIdx.toLong() * bytesPerRow
             val pct = (firstIdx.toFloat() / maxFirst * 100).coerceIn(0f, 100f)
+            val labelHeightPx = with(density) { 22.dp.toPx() }
+            val labelXPx = with(density) { -24.dp.toPx() }
+            val labelYRaw = thumbTopPx + thumbHeightPx / 2 - labelHeightPx / 2
+            val labelY = labelYRaw.coerceIn(
+                0f,
+                (trackHeightPx - labelHeightPx).coerceAtLeast(0f),
+            )
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset {
-                        IntOffset(
-                            x = with(density) { -22.dp.toPx() }.toInt(),
-                            y = (thumbTopPx + thumbHeightPx / 2 -
-                                with(density) { 14.dp.toPx() }).roundToInt(),
-                        )
-                    },
+                    .offset { IntOffset(labelXPx.toInt(), labelY.roundToInt()) },
                 tonalElevation = 6.dp,
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.primary,

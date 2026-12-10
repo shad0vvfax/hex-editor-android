@@ -221,14 +221,23 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             text = { Text("Jump to start") },
                             leadingIcon = { Icon(Icons.Default.FirstPage, null) },
                             enabled = vm.fileSize > 0,
-                            onClick = { vm.moveTo(0L); showMenu = false },
+                            onClick = {
+                                vm.moveTo(0L)
+                                // Force a scroll even if the cursor was already
+                                // at 0 — the LaunchedEffect keyed on cursor
+                                // doesn't re-fire without a value change.
+                                pendingScroll = 0L
+                                showMenu = false
+                            },
                         )
                         DropdownMenuItem(
                             text = { Text("Jump to end") },
                             leadingIcon = { Icon(Icons.Default.LastPage, null) },
                             enabled = vm.fileSize > 0,
                             onClick = {
-                                vm.moveTo((vm.fileSize - 1).coerceAtLeast(0))
+                                val end = (vm.fileSize - 1).coerceAtLeast(0)
+                                vm.moveTo(end)
+                                pendingScroll = end
                                 showMenu = false
                             },
                         )
