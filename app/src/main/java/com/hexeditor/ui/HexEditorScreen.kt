@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.FirstPage
+import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Save
@@ -214,6 +216,21 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             leadingIcon = { Icon(Icons.Default.SelectAll, null) },
                             enabled = vm.fileSize > 0,
                             onClick = { vm.selectAll(); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Jump to start") },
+                            leadingIcon = { Icon(Icons.Default.FirstPage, null) },
+                            enabled = vm.fileSize > 0,
+                            onClick = { vm.moveTo(0L); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Jump to end") },
+                            leadingIcon = { Icon(Icons.Default.LastPage, null) },
+                            enabled = vm.fileSize > 0,
+                            onClick = {
+                                vm.moveTo((vm.fileSize - 1).coerceAtLeast(0))
+                                showMenu = false
+                            },
                         )
                         DropdownMenuItem(
                             text = { Text("Undo") },

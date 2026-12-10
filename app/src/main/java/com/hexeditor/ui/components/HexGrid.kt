@@ -1,38 +1,54 @@
 package com.hexeditor.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hexeditor.data.ChunkCache
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 private val HEX = "0123456789ABCDEF".toCharArray()
 
@@ -165,32 +181,164 @@ fun HexGrid(
                 }
         }
 
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            items(count = rowCount, key = { it }) { idx ->
-                val fileOffset = idx.toLong() * bytesPerRow
-                HexRow(
-                    fileOffset = fileOffset,
-                    bytesPerRow = bytesPerRow,
-                    offsetChars = offsetChars,
-                    fileSize = fileSize,
-                    cursor = cursor,
-                    selectionRange = selectionRange,
-                    searchHighlight = searchHighlight,
-                    snapshot = snap,
-                    monoStyle = monoStyle,
-                    byteCellDp = byteCellDp,
-                    asciiCellDp = asciiCellDp,
-                    cellPx = cellPx,
-                    asciiPx = asciiPx,
-                    gapPx = gapPx,
-                    onTapByte = onTapByte,
-                    onLongPressByte = onLongPressByte,
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(end = 14.dp),
+            ) {
+                items(count = rowCount, key = { it }) { idx ->
+                    val fileOffset = idx.toLong() * bytesPerRow
+                    HexRow(
+                        fileOffset = fileOffset,
+                        bytesPerRow = bytesPerRow,
+                        offsetChars = offsetChars,
+                        fileSize = fileSize,
+                        cursor = cursor,
+                        selectionRange = selectionRange,
+                        searchHighlight = searchHighlight,
+                        snapshot = snap,
+                        monoStyle = monoStyle,
+                        byteCellDp = byteCellDp,
+                        asciiCellDp = asciiCellDp,
+                        cellPx = cellPx,
+                        asciiPx = asciiPx,
+                        gapPx = gapPx,
+                        onTapByte = onTapByte,
+                        onLongPressByte = onLongPressByte,
+                    )
+                    // Silence "unused" without rendering it
+                    @Suppress("UNUSED_EXPRESSION") revision
+                }
+            }
+            HexScrollbar(
+                listState = listState,
+                rowCount = rowCount,
+                fileSize = fileSize,
+                bytesPerRow = bytesPerRow,
+            )
+        }
+    }
+}
+
+/**
+ * Thin draggable scrollbar overlaid on the right edge of the hex grid.
+ * Thumb height is proportional to the visible fraction of the file;
+ * tapping or dragging the track jumps to that position. For very large
+ * files the thumb never shrinks below 24 dp so it stays grabbable.
+ */
+@Composable
+private fun BoxScope.HexScrollbar(
+    listState: LazyListState,
+    rowCount: Int,
+    fileSize: Long,
+    bytesPerRow: Int,
+) {
+    if (rowCount <= 0) return
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var trackHeightPx by remember { mutableStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+
+    val visibleCount = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+    val firstIdx = listState.firstVisibleItemIndex
+    val maxFirst = (rowCount - visibleCount).coerceAtLeast(1)
+    val thumbFrac = (visibleCount.toFloat() / rowCount).coerceIn(0.02f, 1f)
+    val thumbOffFrac = (firstIdx.toFloat() / maxFirst).coerceIn(0f, 1f)
+
+    val minThumbPx = with(density) { 24.dp.toPx() }
+    val thumbHeightPx = (trackHeightPx * thumbFrac).coerceAtLeast(minThumbPx)
+    val availableTravel = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
+    val thumbTopPx = availableTravel * thumbOffFrac
+
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val thumbColor = MaterialTheme.colorScheme.primary.copy(
+        alpha = if (dragging) 0.85f else 0.55f
+    )
+
+    Box(
+        modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .fillMaxHeight()
+            .width(16.dp)
+            .onSizeChanged { trackHeightPx = it.height.toFloat() }
+            .pointerInput(rowCount, bytesPerRow, trackHeightPx) {
+                if (trackHeightPx <= 0f) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    dragging = true
+                    jumpToY(down.position.y, trackHeightPx, rowCount, listState, scope)
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        jumpToY(change.position.y, trackHeightPx, rowCount, listState, scope)
+                        change.consume()
+                    }
+                    dragging = false
+                }
+            },
+    ) {
+        // Track (full height)
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(4.dp)
+                .background(trackColor, RoundedCornerShape(2.dp))
+        )
+        // Thumb
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset { IntOffset(0, thumbTopPx.roundToInt()) }
+                .height(with(density) { thumbHeightPx.toDp() })
+                .width(if (dragging) 10.dp else 6.dp)
+                .background(thumbColor, RoundedCornerShape(3.dp))
+        )
+        // While dragging, show a small floating label with the position.
+        if (dragging && fileSize > 0) {
+            val approxOffset = firstIdx.toLong() * bytesPerRow
+            val pct = (firstIdx.toFloat() / maxFirst * 100).coerceIn(0f, 100f)
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset {
+                        IntOffset(
+                            x = with(density) { -22.dp.toPx() }.toInt(),
+                            y = (thumbTopPx + thumbHeightPx / 2 -
+                                with(density) { 14.dp.toPx() }).roundToInt(),
+                        )
+                    },
+                tonalElevation = 6.dp,
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.primary,
+            ) {
+                Text(
+                    "0x${approxOffset.toString(16).uppercase()}  ${"%.0f".format(pct)}%",
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
-                // Silence "unused" without rendering it
-                @Suppress("UNUSED_EXPRESSION") revision
             }
         }
     }
+}
+
+private fun jumpToY(
+    y: Float,
+    trackHeightPx: Float,
+    rowCount: Int,
+    listState: LazyListState,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    if (trackHeightPx <= 0f || rowCount <= 0) return
+    val frac = (y / trackHeightPx).coerceIn(0f, 1f)
+    val target = (frac * (rowCount - 1)).toInt().coerceIn(0, rowCount - 1)
+    scope.launch { listState.scrollToItem(target) }
 }
 
 @Composable
