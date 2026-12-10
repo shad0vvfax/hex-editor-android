@@ -87,14 +87,39 @@ class TemplateReader(
 
 object Templates {
     val all: List<FileTemplate> = listOf(
+        // Specific-magic image/exec parsers first.
         PngTemplate,
+        JpegTemplate,
+        GifTemplate,
+        BmpTemplate,
         ElfTemplate,
         PeTemplate,
+        // Java class and Mach-O both start with CAFEBABE in one form —
+        // JavaClassTemplate's matcher adds a major_version sanity check so
+        // it claims .class and leaves Mach-O fat for the next template.
+        JavaClassTemplate,
+        MachOTemplate,
+        DexTemplate,
         ZipTemplate,
+        Mp4Template,
+        RiffTemplate,
+        GzipTemplate,
+        TarTemplate,
+        PdfTemplate,
+        SqliteTemplate,
+        TtfOtfTemplate,
+        // MBR/GPT check offsets 510 and 512, so they must come last — the
+        // 0x55AA signature is permissive enough to false-match otherwise.
+        MbrGptTemplate,
     )
 
+    /** Enough header for every template's matcher: TAR needs 257, MBR 512, GPT 1024. */
+    private const val HEADER_BYTES = 1024
+
     suspend fun detect(file: HexFile): FileTemplate? {
-        val header = withContext(Dispatchers.IO) { file.read(0L, 64) }
+        val want = HEADER_BYTES.coerceAtMost(file.size.toInt().coerceAtLeast(0))
+        if (want == 0) return null
+        val header = withContext(Dispatchers.IO) { file.read(0L, want) }
         return all.firstOrNull { it.matches(header) }
     }
 }
