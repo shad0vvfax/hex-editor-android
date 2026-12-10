@@ -50,14 +50,6 @@ fun TemplatesSheet(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "Custom user templates (ImHex-style pattern language) aren't " +
-                "supported yet — adding a new format means a Kotlin file in " +
-                "com/hexeditor/data/.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
         LazyColumn(
