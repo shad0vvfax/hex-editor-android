@@ -23,6 +23,7 @@ import com.hexeditor.data.FileTemplate
 import com.hexeditor.data.Hashes
 import com.hexeditor.data.HexFile
 import com.hexeditor.data.InspectedValues
+import com.hexeditor.data.Overview
 import com.hexeditor.data.RecentFile
 import com.hexeditor.data.Search
 import com.hexeditor.data.Templates
@@ -625,6 +626,47 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
             toast = "Replaced ${hits.size} match${if (hits.size == 1) "" else "es"}"
         } finally {
             busy = false
+        }
+    }
+
+    /**
+     * Sample [rows] slots evenly across the file for the minimap /
+     * entropy strip. The result is cached until [cacheVersion] or
+     * [fileName] changes so scroll-driven recompositions are cheap.
+     */
+    private val overviewCache = HashMap<Int, List<Overview.Slot>>()
+    private var overviewCacheKey: Pair<String, Int>? = null
+    suspend fun overviewStrip(rows: Int): List<Overview.Slot> {
+        val f = file ?: return emptyList()
+        if (fileSize <= 0 || rows <= 0) return emptyList()
+        val key = fileName to revision
+        if (overviewCacheKey != key) {
+            overviewCache.clear()
+            overviewCacheKey = key
+        }
+        overviewCache[rows]?.let { return it }
+        val slots = withContext(Dispatchers.IO) {
+            Overview.computeStrip(fileSize, rows) { off, len ->
+                val d = f.read(off, len)
+                edits.applyTo(d, off)
+                d
+            }
+        }
+        overviewCache[rows] = slots
+        return slots
+    }
+
+    /** Compute a byte histogram for selection (or whole file). */
+    suspend fun computeHistogram(range: LongRange? = null): IntArray {
+        val f = file ?: return IntArray(256)
+        val r = range ?: 0L..(fileSize - 1)
+        if (r.first > r.last) return IntArray(256)
+        return withContext(Dispatchers.IO) {
+            Overview.histogram(r) { off, len ->
+                val d = f.read(off, len)
+                edits.applyTo(d, off)
+                d
+            }
         }
     }
 

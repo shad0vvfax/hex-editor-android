@@ -1,5 +1,6 @@
 package com.hexeditor.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import com.hexeditor.data.Overview
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -162,6 +164,7 @@ fun HexGrid(
     fontSize: Int,
     bytesPerRowOverride: Int?,
     asciiEncoding: AsciiEncoding,
+    overviewSlots: List<Overview.Slot>,
     cacheSnapshot: () -> ChunkCache.Snapshot,
     onTapByte: (offset: Long) -> Unit,
     onLongPressByte: (offset: Long) -> Unit,
@@ -273,6 +276,7 @@ fun HexGrid(
                 HexScrollbar(
                     listState = listState,
                     rowCount = rowCount,
+                    overview = overviewSlots,
                 )
             }
         }
@@ -289,6 +293,7 @@ fun HexGrid(
 private fun BoxScope.HexScrollbar(
     listState: LazyListState,
     rowCount: Int,
+    overview: List<Overview.Slot>,
 ) {
     if (rowCount <= 0) return
     val density = LocalDensity.current
@@ -336,6 +341,27 @@ private fun BoxScope.HexScrollbar(
                 }
             },
     ) {
+        // Entropy strip sits left of the track; low=cool, high=warm.
+        if (overview.isNotEmpty()) {
+            Canvas(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(10.dp),
+            ) {
+                val h = size.height
+                val w = size.width
+                val slotH = h / overview.size.coerceAtLeast(1)
+                for ((i, s) in overview.withIndex()) {
+                    val c = entropyColor(s.entropy)
+                    drawRect(
+                        color = c,
+                        topLeft = androidx.compose.ui.geometry.Offset(0f, i * slotH),
+                        size = androidx.compose.ui.geometry.Size(w, slotH.coerceAtLeast(1f)),
+                    )
+                }
+            }
+        }
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
@@ -352,6 +378,15 @@ private fun BoxScope.HexScrollbar(
                 .background(thumbColor, RoundedCornerShape(6.dp))
         )
     }
+}
+
+/** Cool blue (low) → warm red (high), muted so the thumb stays legible. */
+private fun entropyColor(e: Float): Color {
+    val t = e.coerceIn(0f, 1f)
+    val r = (0.25f + 0.65f * t)
+    val g = (0.30f + 0.15f * (1f - kotlin.math.abs(t - 0.5f) * 2f))
+    val b = (0.65f - 0.55f * t)
+    return Color(r, g, b, alpha = 0.55f)
 }
 
 private fun jumpToY(

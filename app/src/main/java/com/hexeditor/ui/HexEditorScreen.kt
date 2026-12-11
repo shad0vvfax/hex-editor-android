@@ -111,6 +111,13 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
     var hashesResult by remember { mutableStateOf<Hashes.Result?>(null) }
     var hashesTitle by remember { mutableStateOf("") }
     var gotoClipboardHint by remember { mutableStateOf<String?>(null) }
+    var showHistogram by remember { mutableStateOf(false) }
+    var histogram by remember { mutableStateOf<IntArray?>(null) }
+    var histogramTitle by remember { mutableStateOf("") }
+    var overview by remember { mutableStateOf<List<com.hexeditor.data.Overview.Slot>>(emptyList()) }
+    LaunchedEffect(vm.fileName, vm.revision) {
+        overview = if (vm.fileSize > 0) vm.overviewStrip(rows = 128) else emptyList()
+    }
     var pendingScroll by remember { mutableStateOf<Long?>(null) }
     var editingCursor by remember { mutableStateOf(0L) }
     var currentHex by remember { mutableStateOf("00") }
@@ -356,6 +363,19 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
                             onClick = { showBitOps = true; showMenu = false },
                         )
                         DropdownMenuItem(
+                            text = { Text(if (vm.hasSelection) "Byte histogram of selection…" else "Byte histogram of file…") },
+                            enabled = vm.fileSize > 0,
+                            onClick = {
+                                showMenu = false
+                                histogramTitle = if (vm.hasSelection) "Selection histogram" else "File histogram"
+                                histogram = null
+                                showHistogram = true
+                                scope.launch {
+                                    histogram = vm.computeHistogram(vm.selectionRange)
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text(if (vm.hasSelection) "Hashes of selection…" else "Hashes of file…") },
                             enabled = vm.fileSize > 0,
                             onClick = {
@@ -428,6 +448,7 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
                         fontSize = vm.hexFontSize,
                         bytesPerRowOverride = vm.bytesPerRowOverride,
                         asciiEncoding = vm.asciiEncoding,
+                        overviewSlots = overview,
                         cacheSnapshot = { vm.snapshot() },
                         onTapByte = { off ->
                             if (vm.hasSelection) vm.extendSelection(off)
@@ -547,6 +568,13 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
             result = hashesResult,
             onCopy = { label, value -> writeClipboardText(label, value) },
             onDismiss = { showHashes = false; hashesResult = null },
+        )
+    }
+    if (showHistogram) {
+        com.hexeditor.ui.components.HistogramDialog(
+            title = histogramTitle,
+            counts = histogram,
+            onDismiss = { showHistogram = false; histogram = null },
         )
     }
     if (showSettings) {
