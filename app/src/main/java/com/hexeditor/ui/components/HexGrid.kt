@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,20 +74,25 @@ private const val GROUP_SIZE = 8
  * what the text renderer actually draws.
  */
 private fun chooseBytesPerRow(availableDp: Float, offsetChars: Int, charDp: Float): Int {
-    val offsetDp = offsetChars * charDp + 8f   // offset text + 6 dp spacer ≈ 8
+    val candidates = intArrayOf(16, 8, 4)
+    for (n in candidates) {
+        if (rowContentWidthDp(n, offsetChars, charDp) <= availableDp) return n
+    }
+    return 4
+}
+
+/** Exact width of a fully-populated hex row in dp, incl. row padding. */
+private fun rowContentWidthDp(bytesPerRow: Int, offsetChars: Int, charDp: Float): Float {
+    val rowPadding = 12f          // horizontal = 6.dp each side
+    val offsetDp = offsetChars * charDp + 6f  // offset text + Spacer(6.dp)
     val gapBeforeAscii = 8f
     val byteDp = 3f * charDp
     val asciiDp = charDp
-    val candidates = intArrayOf(16, 8, 4)
-    for (n in candidates) {
-        val groups = (n - 1) / GROUP_SIZE
-        val needed = offsetDp +
-            n * (byteDp + asciiDp) +
-            groups * charDp +
-            gapBeforeAscii
-        if (needed <= availableDp) return n
-    }
-    return 4
+    val groups = (bytesPerRow - 1) / GROUP_SIZE
+    return rowPadding + offsetDp +
+        bytesPerRow * (byteDp + asciiDp) +
+        groups * charDp +
+        gapBeforeAscii
 }
 
 /** Return the byte index inside a hex row for an x-pixel offset. */
@@ -186,37 +193,57 @@ fun HexGrid(
                 }
         }
 
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(end = 26.dp),
+        // If the row's content doesn't fit the viewport (big fonts), the
+        // LazyColumn is wrapped in a horizontally scrollable Box and
+        // given a fixed row-content width; the vertical scrollbar
+        // lives outside that scroll so it stays pinned to the right.
+        val scrollbarReserveDp = 28f   // must match HexScrollbar's own width
+        val contentViewportDp = (widthDp - scrollbarReserveDp).coerceAtLeast(0f)
+        val neededRowDp = rowContentWidthDp(bytesPerRow, offsetChars, charDp)
+        val needsHScroll = neededRowDp > contentViewportDp
+        val rowWidthDp = if (needsHScroll) neededRowDp else contentViewportDp
+        val hScroll = rememberScrollState()
+
+        Row(Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .let { if (needsHScroll) it.horizontalScroll(hScroll) else it },
             ) {
-                items(count = rowCount, key = { it }) { idx ->
-                    val fileOffset = idx.toLong() * bytesPerRow
-                    HexRow(
-                        fileOffset = fileOffset,
-                        bytesPerRow = bytesPerRow,
-                        offsetChars = offsetChars,
-                        fileSize = fileSize,
-                        cursor = cursor,
-                        selectionRange = selectionRange,
-                        searchHighlight = searchHighlight,
-                        snapshot = snap,
-                        monoStyle = monoStyle,
-                        cellPx = cellPx,
-                        asciiPx = asciiPx,
-                        gapPx = gapPx,
-                        onTapByte = onTapByte,
-                        onLongPressByte = onLongPressByte,
-                    )
-                    // Silence "unused" without rendering it
-                    @Suppress("UNUSED_EXPRESSION") revision
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.width(rowWidthDp.dp).fillMaxHeight(),
+                ) {
+                    items(count = rowCount, key = { it }) { idx ->
+                        val fileOffset = idx.toLong() * bytesPerRow
+                        HexRow(
+                            fileOffset = fileOffset,
+                            bytesPerRow = bytesPerRow,
+                            offsetChars = offsetChars,
+                            fileSize = fileSize,
+                            cursor = cursor,
+                            selectionRange = selectionRange,
+                            searchHighlight = searchHighlight,
+                            snapshot = snap,
+                            monoStyle = monoStyle,
+                            cellPx = cellPx,
+                            asciiPx = asciiPx,
+                            gapPx = gapPx,
+                            onTapByte = onTapByte,
+                            onLongPressByte = onLongPressByte,
+                        )
+                        // Silence "unused" without rendering it
+                        @Suppress("UNUSED_EXPRESSION") revision
+                    }
                 }
             }
-            HexScrollbar(
-                listState = listState,
-                rowCount = rowCount,
-            )
+            Box(Modifier.width(scrollbarReserveDp.dp).fillMaxHeight()) {
+                HexScrollbar(
+                    listState = listState,
+                    rowCount = rowCount,
+                )
+            }
         }
     }
 }
