@@ -48,8 +48,8 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     init {
         bookmarks.onChanged = {
             bookmarksVersion++
-            val u = currentUri ?: return@onChanged
-            bookmarksStore.save(u, bookmarks.items)
+            val u = currentUri
+            if (u != null) bookmarksStore.save(u, bookmarks.items)
         }
         reloadUserTemplates()
     }
@@ -515,11 +515,11 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         val r = range ?: 0L..(fileSize - 1)
         if (r.first > r.last) return null
         return withContext(Dispatchers.IO) {
-            Hashes.compute(r) { off, len ->
+            Hashes.compute(r, readWindow = { off, len ->
                 val d = f.read(off, len)
                 edits.applyTo(d, off)
                 d
-            }
+            })
         }
     }
 
@@ -676,11 +676,11 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         overviewCache[rows]?.let { return it }
         val slots = withContext(Dispatchers.IO) {
-            Overview.computeStrip(fileSize, rows) { off, len ->
+            Overview.computeStrip(fileSize, rows, read = { off, len ->
                 val d = f.read(off, len)
                 edits.applyTo(d, off)
                 d
-            }
+            })
         }
         overviewCache[rows] = slots
         return slots
@@ -692,11 +692,11 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         val r = range ?: 0L..(fileSize - 1)
         if (r.first > r.last) return IntArray(256)
         return withContext(Dispatchers.IO) {
-            Overview.histogram(r) { off, len ->
+            Overview.histogram(r, read = { off, len ->
                 val d = f.read(off, len)
                 edits.applyTo(d, off)
                 d
-            }
+            })
         }
     }
 

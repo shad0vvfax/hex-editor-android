@@ -381,7 +381,7 @@ fun SettingsDialog(
 @Composable
 private fun Modifier.verticalScrollIfNeeded(): Modifier {
     val state = androidx.compose.foundation.rememberScrollState()
-    return this.then(androidx.compose.foundation.verticalScroll(state))
+    return androidx.compose.foundation.verticalScroll(this, state)
 }
 
 @Composable
