@@ -85,7 +85,11 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
         com.hexeditor.data.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
     }
     com.hexeditor.ui.theme.HexEditorTheme(darkTheme = wantDark) {
-        HexEditorScreenBody(vm)
+        if (vm.diffMode || vm.diffBusy) {
+            DiffScreen(vm = vm, onBack = { vm.exitDiff() })
+        } else {
+            HexEditorScreenBody(vm)
+        }
     }
 }
 
@@ -136,19 +140,9 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let { vm.importUserTemplate(it) } }
 
-    var diffSummary by remember { mutableStateOf<com.hexeditor.data.FileDiff.Summary?>(null) }
-    var showDiff by remember { mutableStateOf(false) }
     val diffLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            showDiff = true
-            diffSummary = null
-            scope.launch {
-                diffSummary = vm.diffAgainst(uri)
-            }
-        }
-    }
+    ) { uri -> uri?.let { vm.enterDiff(it) } }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     fun readClipboardText(): String? {
@@ -662,20 +656,6 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
                 activeTemplateId = vm.template?.id,
                 userTemplates = vm.userTemplates,
                 onImportTemplate = { importTemplateLauncher.launch(arrayOf("*/*")) },
-            )
-        }
-    }
-    if (showDiff) {
-        val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
-            onDismissRequest = { showDiff = false },
-            sheetState = sheetState,
-        ) {
-            com.hexeditor.ui.components.DiffSheet(
-                title = "Diff vs. other file",
-                summary = diffSummary,
-                onJump = { off -> vm.moveTo(off); pendingScroll = off; showDiff = false },
-                onClose = { showDiff = false },
             )
         }
     }

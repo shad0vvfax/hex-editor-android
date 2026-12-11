@@ -807,25 +807,131 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Diff this open file against the file at [other] without changing
-     * the main editor state. Caller is responsible for showing the
-     * result and jumping to offsets the user picks.
-     */
-    suspend fun diffAgainst(other: Uri): FileDiff.Summary? {
-        val a = file ?: return null
-        val resolver = getApplication<Application>().contentResolver
-        val bFile = withContext(Dispatchers.IO) { HexFile.open(resolver, other) }
-        val emptyEdits = EditBuffer()
-        return try {
-            FileDiff.compare(a, edits, bFile, emptyEdits)
+    // --- Diff mode ----------------------------------------------------
+    //
+    // Entering diff mode keeps the main editor state intact but swaps
+    // the screen for a read-only side-by-side view against a second
+    // file. B's bytes are held in their own ChunkCache so A's edit
+    // overlay (served by `cache`) and B's raw bytes scroll together
+    // without one evicting the other.
+
+    var diffMode by mutableStateOf(false)
+        private set
+    var diffBusy by mutableStateOf(false)
+        private set
+    var diffOtherName by mutableStateOf("")
+        private set
+    var diffSizeOther by mutableStateOf(0L)
+        private set
+    var diffSummary by mutableStateOf<FileDiff.Summary?>(null)
+        private set
+    var diffCacheVersionB by mutableStateOf(0)
+        private set
+    /** Bumped when enterDiff wants the DiffScreen to scroll somewhere. */
+    var diffScrollRequest by mutableStateOf<Long?>(null)
+
+    private var diffOther: HexFile? = null
+    private val diffCacheB = ChunkCache()
+    private var diffFillJob: Job? = null
+    private var diffPendingFillStart = -1L
+
+    fun diffSnapshotB(): ChunkCache.Snapshot = diffCacheB.snapshot()
+
+    fun enterDiff(uri: Uri) = viewModelScope.launch {
+        val a = file ?: run { toast = "Open a file first"; return@launch }
+        diffBusy = true
+        try {
+            val resolver = getApplication<Application>().contentResolver
+            val other = withContext(Dispatchers.IO) { HexFile.open(resolver, uri) }
+            try { diffOther?.close() } catch (_: Throwable) {}
+            diffOther = other
+            diffOtherName = other.displayName
+            diffSizeOther = other.size
+            diffCacheB.invalidate()
+            diffCacheVersionB = diffCacheB.version
+            val summary = withContext(Dispatchers.IO) {
+                FileDiff.compare(a, edits, other, EditBuffer())
+            }
+            diffSummary = summary
+            diffMode = true
+            // Start on the first difference so the view opens with
+            // something to look at, not just the header bytes.
+            val firstDiff = summary.regions.firstOrNull()?.offset ?: 0L
+            cursor = firstDiff.coerceAtMost((fileSize - 1).coerceAtLeast(0))
+            diffScrollRequest = cursor
+            ensureDiffCovers(firstDiff, chunkBytes)
+            ensureCovers(firstDiff, chunkBytes)
+        } catch (t: Throwable) {
+            toast = "Diff failed: ${t.message}"
         } finally {
-            withContext(Dispatchers.IO) { try { bFile.close() } catch (_: Throwable) {} }
+            diffBusy = false
         }
+    }
+
+    fun exitDiff() {
+        diffMode = false
+        diffFillJob?.cancel()
+        diffFillJob = null
+        diffPendingFillStart = -1L
+        try { diffOther?.close() } catch (_: Throwable) {}
+        diffOther = null
+        diffSummary = null
+        diffOtherName = ""
+        diffSizeOther = 0L
+        diffCacheB.invalidate()
+        diffCacheVersionB = diffCacheB.version
+        diffScrollRequest = null
+    }
+
+    fun ensureDiffCovers(viewportStart: Long, viewportBytes: Int) {
+        val other = diffOther ?: return
+        val total = diffSizeOther
+        if (total == 0L) return
+        val halfMargin = chunkBytes / 4
+        val snap = diffCacheB.snapshot()
+        val wantedStart = (viewportStart - halfMargin).coerceAtLeast(0)
+        val wantedEnd = (viewportStart + viewportBytes + halfMargin).coerceAtMost(total)
+        val probe = snap.byteAt(viewportStart.coerceIn(0, total - 1))
+        if (probe != null && wantedStart >= snap.start && wantedEnd <= snap.end) return
+        val desiredStart = (viewportStart - chunkBytes / 2).coerceIn(0, (total - 1).coerceAtLeast(0))
+        val desiredLen = chunkBytes.toLong().coerceAtMost(total - desiredStart).toInt()
+        if (diffFillJob?.isActive == true && abs(diffPendingFillStart - desiredStart) < chunkBytes / 4) {
+            return
+        }
+        diffFillJob?.cancel()
+        diffPendingFillStart = desiredStart
+        diffFillJob = viewModelScope.launch(Dispatchers.IO) {
+            val data = other.read(desiredStart, desiredLen)
+            diffCacheB.fill(desiredStart, data)
+            withContext(Dispatchers.Main) {
+                diffCacheVersionB = diffCacheB.version
+                diffPendingFillStart = -1L
+            }
+        }
+    }
+
+    /** Jump the cursor to the start of the next differing region. */
+    fun jumpToNextDiff() {
+        val regions = diffSummary?.regions ?: return
+        if (regions.isEmpty()) { toast = "No differences"; return }
+        val c = cursor
+        val next = regions.firstOrNull { it.offset > c } ?: regions.first()
+        cursor = next.offset
+        diffScrollRequest = next.offset
+    }
+
+    fun jumpToPrevDiff() {
+        val regions = diffSummary?.regions ?: return
+        if (regions.isEmpty()) { toast = "No differences"; return }
+        val c = cursor
+        val prev = regions.lastOrNull { it.offset < c } ?: regions.last()
+        cursor = prev.offset
+        diffScrollRequest = prev.offset
     }
 
     override fun onCleared() {
         try { file?.close() } catch (_: Throwable) {}
+        try { diffOther?.close() } catch (_: Throwable) {}
         super.onCleared()
     }
 
