@@ -219,16 +219,23 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun moveCursor(delta: Long) = moveTo(cursor + delta)
 
-    fun editByteAtCursor(newByte: Byte) = viewModelScope.launch {
+    /**
+     * Edit a single byte at the given offset. Taking the offset explicitly
+     * avoids a race where the caller advances the cursor after kicking off
+     * the edit, which would otherwise make the IO read pick up the new
+     * cursor and write to the wrong byte.
+     */
+    fun editByteAt(offset: Long, newByte: Byte) = viewModelScope.launch {
         val f = file ?: return@launch
+        if (offset < 0 || offset >= fileSize) return@launch
         val original = withContext(Dispatchers.IO) {
-            val raw = f.read(cursor, 1)
+            val raw = f.read(offset, 1)
             if (raw.isNotEmpty()) raw[0] else newByte
         }
-        edits.set(cursor, newByte, original)
+        edits.set(offset, newByte, original)
         dirty = edits.isDirty
         revision++
-        if (cache.patchByte(cursor, newByte)) cacheVersion = cache.version
+        if (cache.patchByte(offset, newByte)) cacheVersion = cache.version
         refreshInspector()
     }
 

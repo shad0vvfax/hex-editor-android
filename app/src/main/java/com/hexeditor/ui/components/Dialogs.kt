@@ -114,10 +114,14 @@ fun FillSelectionDialog(
     }
     // Default to Write mode when we have a prefill (user wants to tweak
     // the existing bytes); Fill mode when the selection is empty.
-    var mode by remember { mutableStateOf(if (initialBytes.isEmpty()) FillMode.Fill else FillMode.Write) }
+    // Keyed on the actual prefill so re-opens with a fresh selection
+    // always start from the latest bytes rather than a stale draft.
+    var mode by remember(initialBytes) {
+        mutableStateOf(if (initialBytes.isEmpty()) FillMode.Fill else FillMode.Write)
+    }
     // Keep each mode's buffer separate so switching never loses the other one's text.
-    var fillValue by remember { mutableStateOf(initialFirstByte) }
-    var writeValue by remember { mutableStateOf(initialHex) }
+    var fillValue by remember(initialBytes) { mutableStateOf(initialFirstByte) }
+    var writeValue by remember(initialBytes) { mutableStateOf(initialHex) }
 
     val value = if (mode == FillMode.Fill) fillValue else writeValue
     val cleaned = value.filter { it != ' ' && it != ':' && it != '-' && it != ',' && !it.isWhitespace() }

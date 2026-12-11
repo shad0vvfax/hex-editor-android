@@ -190,19 +190,31 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Edit byte at cursor…") },
+                            text = { Text("Edit byte(s) at cursor…") },
                             leadingIcon = { Icon(Icons.Default.Edit, null) },
                             enabled = vm.fileSize > 0,
                             onClick = {
-                                editingCursor = vm.cursor
-                                scope.launch {
-                                    val b = vm.readWindow(vm.cursor, 1)
-                                    currentHex = if (b.isNotEmpty())
-                                        "%02X".format(b[0].toInt() and 0xFF)
-                                    else "00"
-                                    showEdit = true
-                                }
                                 showMenu = false
+                                if (vm.hasSelection) {
+                                    // Multi-byte path: reuse the selection
+                                    // edit dialog so the user can retype any
+                                    // subrange of what they picked.
+                                    scope.launch {
+                                        val bytes = vm.readSelectionBytes(maxBytes = 1024)
+                                        prefillBytes = bytes
+                                        prefillTruncated = vm.selectionSize > bytes.size
+                                        showFill = true
+                                    }
+                                } else {
+                                    editingCursor = vm.cursor
+                                    scope.launch {
+                                        val b = vm.readWindow(vm.cursor, 1)
+                                        currentHex = if (b.isNotEmpty())
+                                            "%02X".format(b[0].toInt() and 0xFF)
+                                        else "00"
+                                        showEdit = true
+                                    }
+                                }
                             },
                         )
                         DropdownMenuItem(
@@ -269,10 +281,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             onClick = { vm.toggleEndianness(); showMenu = false },
                         )
                         DropdownMenuItem(
-                            text = {
-                                val bprLabel = vm.bytesPerRowOverride?.toString() ?: "Auto"
-                                Text("Settings… (${vm.hexFontSize} sp, $bprLabel /row)")
-                            },
+                            text = { Text("Settings…") },
                             leadingIcon = { Icon(Icons.Default.Settings, null) },
                             onClick = { showSettings = true; showMenu = false },
                         )
@@ -400,11 +409,10 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             offset = editingCursor,
             onDismiss = { showEdit = false },
             onConfirm = { b, advance ->
-                vm.moveTo(editingCursor)
-                vm.editByteAtCursor(b)
-                if (advance && editingCursor + 1 < vm.fileSize) {
-                    vm.moveTo(editingCursor + 1)
-                }
+                // Edit by explicit offset — passing the cursor would race
+                // with the cursor-advance below and write to the wrong byte.
+                vm.editByteAt(editingCursor, b)
+                vm.moveTo(if (advance && editingCursor + 1 < vm.fileSize) editingCursor + 1 else editingCursor)
                 showEdit = false
             },
         )
