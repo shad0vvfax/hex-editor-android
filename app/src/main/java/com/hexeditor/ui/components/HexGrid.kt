@@ -20,8 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,11 +36,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,14 +65,19 @@ private fun toAscii(b: Byte): Char {
 /** Approximate monospaced glyph width in dp for a given font size in sp. */
 private fun charDp(fontSize: Int): Float = fontSize * 0.6f
 
-/** Width of one hex byte cell ("FF" + a bit of air). */
-private fun byteCellWidth(fontSize: Int): Float = charDp(fontSize) * 2 + 2f
+/**
+ * Width of one hex byte "cell" for tap math, in dp. With the row rendered
+ * as one monospaced Text (`"XX XX XX … "`), each byte takes 3 glyphs — two
+ * hex digits + one trailing space.
+ */
+private fun byteCellWidth(fontSize: Int): Float = charDp(fontSize) * 3f
 
 /** Width of one ASCII cell. */
 private fun asciiCellWidth(fontSize: Int): Float = charDp(fontSize)
 
 private const val GROUP_SIZE = 8
-private val GroupGap = 6.dp
+/** Extra blank glyph between 8-byte groups; width-matched to the cell math. */
+private val GroupGapDp: (Int) -> Float = { charDp(it) }
 
 private fun chooseBytesPerRow(availablePx: Float, offsetChars: Int, fontSize: Int): Int {
     val offsetDp = offsetChars * charDp(fontSize) + 8f
@@ -83,7 +89,7 @@ private fun chooseBytesPerRow(availablePx: Float, offsetChars: Int, fontSize: In
         val groups = (n - 1) / GROUP_SIZE
         val needed = offsetDp +
             n * (byteDp + asciiDp) +
-            groups * GroupGap.value +
+            groups * GroupGapDp(fontSize) +
             gapBeforeAscii
         if (needed <= availablePx) return n
     }
@@ -155,7 +161,7 @@ fun HexGrid(
         val density = LocalDensity.current
         val cellPx = with(density) { byteCellDp.toPx() }
         val asciiPx = with(density) { asciiCellDp.toPx() }
-        val gapPx = with(density) { GroupGap.toPx() }
+        val gapPx = with(density) { GroupGapDp(fontSize).dp.toPx() }
 
         val rowCount = ((fileSize + bytesPerRow - 1) / bytesPerRow).toInt().coerceAtLeast(0)
         val listState = rememberLazyListState()
@@ -197,8 +203,6 @@ fun HexGrid(
                         searchHighlight = searchHighlight,
                         snapshot = snap,
                         monoStyle = monoStyle,
-                        byteCellDp = byteCellDp,
-                        asciiCellDp = asciiCellDp,
                         cellPx = cellPx,
                         asciiPx = asciiPx,
                         gapPx = gapPx,
@@ -318,8 +322,6 @@ private fun HexRow(
     searchHighlight: LongRange?,
     snapshot: ChunkCache.Snapshot,
     monoStyle: TextStyle,
-    byteCellDp: Dp,
-    asciiCellDp: Dp,
     cellPx: Float,
     asciiPx: Float,
     gapPx: Float,
@@ -329,22 +331,84 @@ private fun HexRow(
     val offsetLabel = fileOffset.toString(16).uppercase().padStart(offsetChars, '0')
     val rowEnd = fileOffset + bytesPerRow
     val cursorInRow = cursor in fileOffset until rowEnd
-    val rowOverlapsSelection =
-        selectionRange != null && selectionRange.last >= fileOffset && selectionRange.first < rowEnd
-    val rowOverlapsSearch =
-        searchHighlight != null && searchHighlight.last >= fileOffset && searchHighlight.first < rowEnd
-    val rowBg = when {
-        cursorInRow -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-        else -> Color.Transparent
-    }
+    val rowBg = if (cursorInRow)
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+    else Color.Transparent
 
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val selectionTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-    val cursorTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    val selectionTint = primary.copy(alpha = 0.25f)
+    val cursorTint = primary.copy(alpha = 0.45f)
     val searchTint = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+
+    val offsetText = buildAnnotatedString {
+        withStyle(SpanStyle(color = onSurfaceVariant)) { append(offsetLabel) }
+    }
+
+    // Build the whole hex row as a single AnnotatedString. Each byte is
+    // two hex glyphs followed by a space (plus one more space at the
+    // group boundary) so the layout aligns with cellPx / gapPx.
+    val hexText = buildAnnotatedString {
+        for (i in 0 until bytesPerRow) {
+            if (i > 0) append(' ')
+            if (i > 0 && i % GROUP_SIZE == 0) append(' ')
+            val off = fileOffset + i
+            val hasByte = off < fileSize
+            val b = if (hasByte) snapshot.byteAt(off) else null
+            val display = if (b != null) toHexByte(b)
+            else if (hasByte) "··"
+            else "  "
+            val isCursor = hasByte && off == cursor
+            val inSel = hasByte && selectionRange != null && off in selectionRange
+            val inSrc = hasByte && searchHighlight != null && off in searchHighlight
+            val bg = when {
+                isCursor -> cursorTint
+                inSel -> selectionTint
+                inSrc -> searchTint
+                else -> Color.Unspecified
+            }
+            val fg = when {
+                b == null -> onSurfaceVariant
+                isCursor -> primary
+                else -> onSurface
+            }
+            withStyle(
+                SpanStyle(
+                    color = fg,
+                    background = bg,
+                    fontWeight = if (isCursor) FontWeight.Bold else FontWeight.Normal,
+                ),
+            ) { append(display) }
+        }
+    }
+
+    val asciiText = buildAnnotatedString {
+        for (i in 0 until bytesPerRow) {
+            val off = fileOffset + i
+            val hasByte = off < fileSize
+            val b = if (hasByte) snapshot.byteAt(off) else null
+            val ch = if (b != null) toAscii(b).toString()
+            else if (hasByte) "·"
+            else " "
+            val isCursor = hasByte && off == cursor
+            val inSel = hasByte && selectionRange != null && off in selectionRange
+            val inSrc = hasByte && searchHighlight != null && off in searchHighlight
+            val bg = when {
+                isCursor -> cursorTint
+                inSel -> selectionTint
+                inSrc -> searchTint
+                else -> Color.Unspecified
+            }
+            val fg = when {
+                b == null -> onSurfaceVariant
+                isCursor -> primary
+                else -> secondary
+            }
+            withStyle(SpanStyle(color = fg, background = bg)) { append(ch) }
+        }
+    }
 
     Row(
         Modifier
@@ -353,15 +417,11 @@ private fun HexRow(
             .padding(horizontal = 6.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = offsetLabel,
-            style = monoStyle,
-            color = onSurfaceVariant,
-        )
+        BasicText(text = offsetText, style = monoStyle)
         Spacer(Modifier.width(6.dp))
-
-        // Hex cells: one pointer-input for the whole strip, not per byte.
-        Row(
+        BasicText(
+            text = hexText,
+            style = monoStyle,
             modifier = Modifier.pointerInput(bytesPerRow, fileOffset, fileSize, cellPx, gapPx) {
                 detectTapGestures(
                     onTap = { pos ->
@@ -376,54 +436,11 @@ private fun HexRow(
                     },
                 )
             },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (i in 0 until bytesPerRow) {
-                val globalOffset = fileOffset + i
-                val hasByte = globalOffset < fileSize
-                val b = if (hasByte) snapshot.byteAt(globalOffset) else null
-                val display = if (b != null) toHexByte(b) else if (hasByte) "··" else "  "
-                val isCursor = hasByte && globalOffset == cursor
-                val inSelection =
-                    hasByte && rowOverlapsSelection && selectionRange!!.contains(globalOffset)
-                val inSearch =
-                    hasByte && rowOverlapsSearch && searchHighlight!!.contains(globalOffset)
-
-                if (i > 0 && i % GROUP_SIZE == 0) Spacer(Modifier.width(GroupGap))
-
-                Box(
-                    modifier = Modifier
-                        .width(byteCellDp)
-                        .background(
-                            color = when {
-                                isCursor -> cursorTint
-                                inSelection -> selectionTint
-                                inSearch -> searchTint
-                                else -> Color.Transparent
-                            },
-                            shape = RoundedCornerShape(2.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = display,
-                        style = monoStyle,
-                        fontWeight = if (isCursor) FontWeight.Bold else FontWeight.Normal,
-                        color = when {
-                            b == null -> onSurfaceVariant
-                            isCursor -> primary
-                            else -> onSurface
-                        },
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-
+        )
         Spacer(Modifier.width(8.dp))
-
-        // ASCII column: one pointer-input for the whole strip.
-        Row(
+        BasicText(
+            text = asciiText,
+            style = monoStyle,
             modifier = Modifier.pointerInput(bytesPerRow, fileOffset, fileSize, asciiPx) {
                 detectTapGestures(
                     onTap = { pos ->
@@ -438,42 +455,6 @@ private fun HexRow(
                     },
                 )
             },
-        ) {
-            for (i in 0 until bytesPerRow) {
-                val globalOffset = fileOffset + i
-                val hasByte = globalOffset < fileSize
-                val b = if (hasByte) snapshot.byteAt(globalOffset) else null
-                val ch = if (b != null) toAscii(b).toString() else if (hasByte) "·" else " "
-                val isCursor = hasByte && globalOffset == cursor
-                val inSelection =
-                    hasByte && rowOverlapsSelection && selectionRange!!.contains(globalOffset)
-                val inSearch =
-                    hasByte && rowOverlapsSearch && searchHighlight!!.contains(globalOffset)
-                Box(
-                    modifier = Modifier
-                        .width(asciiCellDp)
-                        .background(
-                            color = when {
-                                isCursor -> cursorTint
-                                inSelection -> selectionTint
-                                inSearch -> searchTint
-                                else -> Color.Transparent
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = ch,
-                        style = monoStyle,
-                        color = when {
-                            b == null -> onSurfaceVariant
-                            isCursor -> primary
-                            else -> secondary
-                        },
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
+        )
     }
 }
