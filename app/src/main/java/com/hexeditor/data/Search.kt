@@ -100,4 +100,28 @@ object Search {
 
     private fun foldAscii(b: Int): Int =
         if (b in 'A'.code..'Z'.code) b + 32 else b
+
+    /**
+     * Replace every occurrence of [needle] in [file] with [replacement].
+     * Needle and replacement must be the same length (the edit model
+     * does not change file size yet). Returns the number of hits
+     * replaced, or -1 when sizes don't match.
+     */
+    fun findAll(
+        file: HexFile,
+        edits: EditBuffer,
+        needle: ByteArray,
+        caseInsensitiveAscii: Boolean = false,
+    ): List<Long> {
+        if (needle.isEmpty()) return emptyList()
+        val hits = ArrayList<Long>()
+        var pos = 0L
+        while (true) {
+            val h = findNext(file, edits, needle, pos, caseInsensitiveAscii)
+            if (h < 0) break
+            hits.add(h)
+            pos = h + needle.size
+        }
+        return hits
+    }
 }

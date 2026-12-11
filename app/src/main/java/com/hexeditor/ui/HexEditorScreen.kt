@@ -294,6 +294,26 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text("Jump to next zero") },
+                            enabled = vm.fileSize > 0,
+                            onClick = { vm.jumpToNextZero(); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Jump to next non-zero") },
+                            enabled = vm.fileSize > 0,
+                            onClick = { vm.jumpToNextNonZero(); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Jump to next edit") },
+                            enabled = vm.edits.isDirty,
+                            onClick = { vm.jumpToNextEdit(); showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Jump to previous edit") },
+                            enabled = vm.edits.isDirty,
+                            onClick = { vm.jumpToPrevEdit(); showMenu = false },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Undo") },
                             enabled = vm.edits.canUndo,
                             leadingIcon = { Icon(Icons.Default.Undo, null) },
@@ -384,6 +404,7 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
                 SearchBar(
                     onClose = { showSearch = false },
                     onSearch = { bytes, forward, ci -> vm.search(bytes, forward, ci) },
+                    onReplaceAll = { n, r, ci -> vm.replaceAll(n, r, ci) },
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -560,12 +581,15 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
     // (inspector is rendered inline as a pinned pane; see the Column above)
     if (showBookmarks) {
         val sheetState = rememberModalBottomSheetState()
+        // Reading bookmarksVersion here forces a recompose on add/remove
+        // so the sheet reflects the live list.
+        val items = remember(vm.bookmarksVersion) { vm.bookmarks.items }
         ModalBottomSheet(
             onDismissRequest = { showBookmarks = false },
             sheetState = sheetState,
         ) {
             BookmarksSheet(
-                bookmarks = vm.bookmarks.items,
+                bookmarks = items,
                 onJump = {
                     vm.moveTo(it)
                     showBookmarks = false

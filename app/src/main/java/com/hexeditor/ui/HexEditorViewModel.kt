@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.hexeditor.data.AsciiEncoding
 import com.hexeditor.data.BitOps
 import com.hexeditor.data.Bookmarks
+import com.hexeditor.data.BookmarksStore
 import com.hexeditor.data.ChunkCache
 import com.hexeditor.data.DataInspector
 import com.hexeditor.data.EditBuffer
@@ -38,6 +39,16 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     private var file: HexFile? = null
     val edits = EditBuffer()
     val bookmarks = Bookmarks()
+
+    private var currentUri: String? = null
+
+    init {
+        bookmarks.onChanged = {
+            bookmarksVersion++
+            val u = currentUri ?: return@onChanged
+            bookmarksStore.save(u, bookmarks.items)
+        }
+    }
 
     var fileName by mutableStateOf("")
         private set
@@ -101,6 +112,10 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     private val chunkBytes = 512 * 1024
 
     private val prefs = UserPrefs(app)
+    private val bookmarksStore = BookmarksStore(app)
+    /** Bumped whenever the bookmarks list changes, so UI recomposes. */
+    var bookmarksVersion by mutableStateOf(0)
+        private set
     var hexFontSize by mutableStateOf(prefs.hexFontSize)
         private set
 
@@ -178,7 +193,14 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                 writable = it.writable
                 cursor = 0L
                 edits.clearDirty()
-                bookmarks.clear()
+                // Load this URI's persisted bookmarks (bypass the
+                // onChanged callback so we don't immediately resave).
+                val cb = bookmarks.onChanged
+                bookmarks.onChanged = null
+                bookmarks.replaceAll(bookmarksStore.load(uri.toString()))
+                bookmarks.onChanged = cb
+                currentUri = uri.toString()
+                bookmarksVersion++
                 dirty = false
                 revision++
                 selectionAnchor = null
@@ -550,6 +572,98 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         moveTo(value)
         return true
+    }
+
+    /**
+     * Replace every match of [needle] with [replacement] throughout the
+     * file. Same-size only — it maps to edits.setBatch so the whole
+     * replacement is one undo step. Returns the hit count, or -1 when
+     * needle / replacement sizes don't match.
+     */
+    fun replaceAll(
+        needle: ByteArray,
+        replacement: ByteArray,
+        caseInsensitive: Boolean,
+    ) = viewModelScope.launch {
+        val f = file ?: return@launch
+        if (needle.isEmpty()) {
+            toast = "Needle is empty"; return@launch
+        }
+        if (needle.size != replacement.size) {
+            toast = "Replace needs the same length as the search pattern"
+            return@launch
+        }
+        busy = true
+        try {
+            val hits = withContext(Dispatchers.Default) {
+                Search.findAll(f, edits, needle, caseInsensitive)
+            }
+            if (hits.isEmpty()) {
+                toast = "Nothing to replace"
+                return@launch
+            }
+            val triples = ArrayList<Triple<Long, Byte, Byte>>(hits.size * needle.size)
+            for (h in hits) {
+                val orig = withContext(Dispatchers.IO) {
+                    val d = f.read(h, needle.size)
+                    edits.applyTo(d, h)
+                    d
+                }
+                for (i in replacement.indices) {
+                    if (i < orig.size) triples.add(Triple(h + i, replacement[i], orig[i]))
+                }
+            }
+            val change = edits.setBatch(triples)
+            dirty = edits.isDirty
+            revision++
+            if (change != null) {
+                var patched = false
+                for (op in change.ops) if (cache.patchByte(op.offset, op.to)) patched = true
+                if (patched) cacheVersion = cache.version
+            }
+            refreshInspector()
+            toast = "Replaced ${hits.size} match${if (hits.size == 1) "" else "es"}"
+        } finally {
+            busy = false
+        }
+    }
+
+    /** Scan forward from `cursor + 1` for a byte matching [predicate]. */
+    private fun scanForward(predicate: (Byte) -> Boolean) = viewModelScope.launch {
+        val f = file ?: return@launch
+        val start = (cursor + 1).coerceAtMost(fileSize)
+        if (start >= fileSize) { toast = "At end"; return@launch }
+        busy = true
+        try {
+            val found = withContext(Dispatchers.IO) {
+                var off = start
+                val chunk = 64 * 1024
+                while (off < fileSize) {
+                    val d = f.read(off, minOf(chunk.toLong(), fileSize - off).toInt())
+                    if (d.isEmpty()) break
+                    edits.applyTo(d, off)
+                    for (i in d.indices) if (predicate(d[i])) return@withContext off + i
+                    off += d.size
+                }
+                -1L
+            }
+            if (found >= 0) moveTo(found) else toast = "Not found"
+        } finally { busy = false }
+    }
+
+    fun jumpToNextZero() = scanForward { it == 0.toByte() }
+    fun jumpToNextNonZero() = scanForward { it != 0.toByte() }
+
+    /** Walk the edit map for the next / previous edited offset. */
+    fun jumpToNextEdit() {
+        if (!edits.isDirty) { toast = "No edits yet"; return }
+        val next = edits.sortedOffsets().firstOrNull { it > cursor }
+        if (next != null) moveTo(next) else toast = "No next edit"
+    }
+    fun jumpToPrevEdit() {
+        if (!edits.isDirty) { toast = "No edits yet"; return }
+        val prev = edits.sortedOffsets().lastOrNull { it < cursor }
+        if (prev != null) moveTo(prev) else toast = "No previous edit"
     }
 
     fun search(pattern: ByteArray, forward: Boolean, caseInsensitive: Boolean) =

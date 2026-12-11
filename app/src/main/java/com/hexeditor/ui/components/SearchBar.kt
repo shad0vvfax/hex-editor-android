@@ -35,14 +35,17 @@ enum class SearchMode { Hex, Text }
 fun SearchBar(
     onClose: () -> Unit,
     onSearch: (bytes: ByteArray, forward: Boolean, caseInsensitive: Boolean) -> Unit,
+    onReplaceAll: (needle: ByteArray, replacement: ByteArray, caseInsensitive: Boolean) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var replace by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(SearchMode.Hex) }
     var caseInsensitive by remember { mutableStateOf(false) }
+    var showReplace by remember { mutableStateOf(false) }
 
-    fun parse(): ByteArray? = when (mode) {
-        SearchMode.Hex -> Search.parseHex(query)
-        SearchMode.Text -> query.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
+    fun parse(s: String): ByteArray? = when (mode) {
+        SearchMode.Hex -> Search.parseHex(s)
+        SearchMode.Text -> s.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
     }
 
     Surface(tonalElevation = 2.dp) {
@@ -57,12 +60,30 @@ fun SearchBar(
                 )
                 Spacer(Modifier.width(4.dp))
                 IconButton(
-                    onClick = { parse()?.let { onSearch(it, false, caseInsensitive) } },
+                    onClick = { parse(query)?.let { onSearch(it, false, caseInsensitive) } },
                 ) { Icon(Icons.Default.ArrowUpward, "Previous") }
                 IconButton(
-                    onClick = { parse()?.let { onSearch(it, true, caseInsensitive) } },
+                    onClick = { parse(query)?.let { onSearch(it, true, caseInsensitive) } },
                 ) { Icon(Icons.Default.ArrowDownward, "Next") }
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
+            }
+            if (showReplace) {
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = replace,
+                        onValueChange = { replace = it },
+                        singleLine = true,
+                        label = { Text("Replace with (same length)") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    androidx.compose.material3.TextButton(onClick = {
+                        val n = parse(query) ?: return@TextButton
+                        val r = parse(replace) ?: return@TextButton
+                        onReplaceAll(n, r, caseInsensitive)
+                    }) { Text("All") }
+                }
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -76,6 +97,12 @@ fun SearchBar(
                     selected = mode == SearchMode.Text,
                     onClick = { mode = SearchMode.Text },
                     label = { Text("Text") },
+                )
+                Spacer(Modifier.width(12.dp))
+                FilterChip(
+                    selected = showReplace,
+                    onClick = { showReplace = !showReplace },
+                    label = { Text("Replace") },
                 )
                 Spacer(Modifier.width(12.dp))
                 if (mode == SearchMode.Text) {

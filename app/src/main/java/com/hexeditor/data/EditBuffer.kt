@@ -21,6 +21,9 @@ class EditBuffer {
 
     fun get(offset: Long): Byte? = edits[offset]
 
+    /** Sorted copy of offsets that currently have an edit. */
+    fun sortedOffsets(): List<Long> = edits.keys.sorted()
+
     /** Record a single byte edit. */
     fun set(offset: Long, newByte: Byte, originalByte: Byte): Change? {
         val op = applyOne(offset, newByte, originalByte) ?: return null
