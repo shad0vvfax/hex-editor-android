@@ -45,15 +45,6 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private var currentUri: String? = null
 
-    init {
-        bookmarks.onChanged = {
-            bookmarksVersion++
-            val u = currentUri
-            if (u != null) bookmarksStore.save(u, bookmarks.items)
-        }
-        reloadUserTemplates()
-    }
-
     var userTemplates by mutableStateOf<List<UserTemplates.Loaded>>(emptyList())
         private set
 
@@ -836,5 +827,19 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         try { file?.close() } catch (_: Throwable) {}
         super.onCleared()
+    }
+
+    // Must stay at the bottom: wires callbacks that reference properties
+    // (bookmarksStore, bookmarksVersion, userTemplates) declared further
+    // up, which Kotlin only initializes in source order. An init block
+    // placed above them would fire before those property delegates exist
+    // and crash on construction with an NPE in the setter.
+    init {
+        bookmarks.onChanged = {
+            bookmarksVersion++
+            val u = currentUri
+            if (u != null) bookmarksStore.save(u, bookmarks.items)
+        }
+        reloadUserTemplates()
     }
 }
