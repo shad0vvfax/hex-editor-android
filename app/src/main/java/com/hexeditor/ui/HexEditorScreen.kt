@@ -59,13 +59,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import com.hexeditor.ui.components.BitOpsDialog
 import com.hexeditor.ui.components.BookmarkAddDialog
 import com.hexeditor.ui.components.BookmarksSheet
 import com.hexeditor.ui.components.InspectorPane
 import com.hexeditor.ui.components.EditByteDialog
+import com.hexeditor.data.Hashes
 import com.hexeditor.data.UserPrefs
 import com.hexeditor.ui.components.FillSelectionDialog
 import com.hexeditor.ui.components.GotoDialog
+import com.hexeditor.ui.components.HashesDialog
 import com.hexeditor.ui.components.SettingsDialog
 import com.hexeditor.ui.components.HexGrid
 import com.hexeditor.ui.components.SearchBar
@@ -90,6 +93,11 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
     var showFill by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var showBitOps by remember { mutableStateOf(false) }
+    var showHashes by remember { mutableStateOf(false) }
+    var hashesResult by remember { mutableStateOf<Hashes.Result?>(null) }
+    var hashesTitle by remember { mutableStateOf("") }
+    var gotoClipboardHint by remember { mutableStateOf<String?>(null) }
     var pendingScroll by remember { mutableStateOf<Long?>(null) }
     var editingCursor by remember { mutableStateOf(0L) }
     var currentHex by remember { mutableStateOf("00") }
@@ -103,6 +111,19 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
     val saveAsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri -> uri?.let(vm::save) }
+
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun readClipboardText(): String? {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as? android.content.ClipboardManager ?: return null
+        val item = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: return null
+        return item.coerceToText(ctx)?.toString()
+    }
+    fun writeClipboardText(label: String, text: String) {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as? android.content.ClipboardManager ?: return
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+    }
 
     // Snackbar toasts
     LaunchedEffect(vm.toast) {
@@ -156,7 +177,13 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                         colors = toolbarColors,
                     ) { Icon(Icons.Default.FindInPage, "Search") }
                     IconButton(
-                        onClick = { showGoto = true },
+                        onClick = {
+                            // Offer a clipboard-based prefill when it parses
+                            // as a plausible offset (hex or decimal number).
+                            val cb = readClipboardText()?.trim().orEmpty()
+                            gotoClipboardHint = if (looksLikeOffset(cb)) cb else null
+                            showGoto = true
+                        },
                         enabled = vm.fileSize > 0,
                         colors = toolbarColors,
                     ) { Icon(Icons.Default.Place, "Go to") }
@@ -291,6 +318,39 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             onClick = { showTemplates = true; showMenu = false },
                         )
                         DropdownMenuItem(
+                            text = { Text("Bitwise / byte swap on selection…") },
+                            enabled = vm.hasSelection,
+                            onClick = { showBitOps = true; showMenu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (vm.hasSelection) "Hashes of selection…" else "Hashes of file…") },
+                            enabled = vm.fileSize > 0,
+                            onClick = {
+                                showMenu = false
+                                val label = if (vm.hasSelection) "Selection hashes" else "File hashes"
+                                hashesTitle = label
+                                hashesResult = null
+                                showHashes = true
+                                scope.launch {
+                                    val r = vm.computeHashes(vm.selectionRange)
+                                    hashesResult = r
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (vm.hasSelection) "Share selection…" else "Share file…") },
+                            enabled = vm.fileSize > 0,
+                            onClick = {
+                                showMenu = false
+                                scope.launch {
+                                    val intent = vm.buildShareIntent() ?: return@launch
+                                    ctx.startActivity(
+                                        android.content.Intent.createChooser(intent, "Share")
+                                    )
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Save as…") },
                             leadingIcon = { Icon(Icons.Default.Save, null) },
                             enabled = vm.fileSize > 0,
@@ -397,6 +457,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
 
     if (showGoto) {
         GotoDialog(
+            clipboardHint = gotoClipboardHint,
             onDismiss = { showGoto = false },
             onConfirm = { input ->
                 if (vm.gotoOffset(input)) showGoto = false
@@ -422,9 +483,28 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             selectionSize = vm.selectionSize,
             initialBytes = prefillBytes,
             truncated = prefillTruncated,
+            readClipboard = { readClipboardText() },
             onDismiss = { showFill = false },
             onFillByte = { b -> vm.fillSelection(b); showFill = false },
             onWriteBytes = { bytes -> vm.writeBytesIntoSelection(bytes); showFill = false },
+        )
+    }
+    if (showBitOps && vm.hasSelection) {
+        BitOpsDialog(
+            selectionSize = vm.selectionSize,
+            onDismiss = { showBitOps = false },
+            onApply = { kind, key, shift ->
+                vm.bitOpOnSelection(kind, key, shift)
+                showBitOps = false
+            },
+        )
+    }
+    if (showHashes) {
+        HashesDialog(
+            title = hashesTitle,
+            result = hashesResult,
+            onCopy = { label, value -> writeClipboardText(label, value) },
+            onDismiss = { showHashes = false; hashesResult = null },
         )
     }
     if (showSettings) {
@@ -478,6 +558,13 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             TemplatesSheet(activeTemplateId = vm.template?.id)
         }
     }
+}
+
+private fun looksLikeOffset(s: String): Boolean {
+    val t = s.trim()
+    if (t.isEmpty() || t.length > 20) return false
+    val hex = if (t.startsWith("0x", ignoreCase = true)) t.drop(2) else t
+    return hex.isNotEmpty() && hex.all { Character.digit(it, 16) >= 0 }
 }
 
 private fun statusLine(vm: HexEditorViewModel): String {

@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 @Composable
 fun GotoDialog(
     initial: String = "",
+    clipboardHint: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
@@ -42,6 +43,19 @@ fun GotoDialog(
                     label = { Text("Offset (hex or 0x…, decimal)") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (!clipboardHint.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "From clipboard:",
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.width(110.dp),
+                        )
+                        TextButton(onClick = { value = clipboardHint }) {
+                            Text(clipboardHint, maxLines = 1)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -102,6 +116,7 @@ fun FillSelectionDialog(
     selectionSize: Long,
     initialBytes: ByteArray,
     truncated: Boolean,
+    readClipboard: () -> String?,
     onDismiss: () -> Unit,
     onFillByte: (Byte) -> Unit,
     onWriteBytes: (ByteArray) -> Unit,
@@ -112,23 +127,32 @@ fun FillSelectionDialog(
     val initialFirstByte = remember(initialBytes) {
         initialBytes.firstOrNull()?.let { "%02X".format(it.toInt() and 0xFF) } ?: ""
     }
-    // Default to Write mode when we have a prefill (user wants to tweak
-    // the existing bytes); Fill mode when the selection is empty.
-    // Keyed on the actual prefill so re-opens with a fresh selection
-    // always start from the latest bytes rather than a stale draft.
+    val initialAscii = remember(initialBytes) {
+        buildString(initialBytes.size) {
+            for (b in initialBytes) {
+                val c = b.toInt() and 0xFF
+                append(if (c in 0x20..0x7E) c.toChar() else '.')
+            }
+        }
+    }
     var mode by remember(initialBytes) {
         mutableStateOf(if (initialBytes.isEmpty()) FillMode.Fill else FillMode.Write)
     }
-    // Keep each mode's buffer separate so switching never loses the other one's text.
     var fillValue by remember(initialBytes) { mutableStateOf(initialFirstByte) }
     var writeValue by remember(initialBytes) { mutableStateOf(initialHex) }
+    var textValue by remember(initialBytes) { mutableStateOf(initialAscii) }
 
-    val value = if (mode == FillMode.Fill) fillValue else writeValue
+    val value = when (mode) {
+        FillMode.Fill -> fillValue
+        FillMode.Write -> writeValue
+        FillMode.Text -> textValue
+    }
     val cleaned = value.filter { it != ' ' && it != ':' && it != '-' && it != ',' && !it.isWhitespace() }
     val valid = when (mode) {
         FillMode.Fill -> cleaned.length == 2 && cleaned.all { Character.digit(it, 16) >= 0 }
         FillMode.Write -> cleaned.isNotEmpty() && cleaned.length % 2 == 0 &&
             cleaned.all { Character.digit(it, 16) >= 0 }
+        FillMode.Text -> textValue.isNotEmpty()
     }
 
     AlertDialog(
@@ -140,31 +164,56 @@ fun FillSelectionDialog(
                     androidx.compose.material3.FilterChip(
                         selected = mode == FillMode.Fill,
                         onClick = { mode = FillMode.Fill },
-                        label = { Text("Fill with byte") },
+                        label = { Text("Fill") },
                     )
                     Spacer(Modifier.width(6.dp))
                     androidx.compose.material3.FilterChip(
                         selected = mode == FillMode.Write,
                         onClick = { mode = FillMode.Write },
-                        label = { Text("Write bytes") },
+                        label = { Text("Hex") },
                     )
+                    Spacer(Modifier.width(6.dp))
+                    androidx.compose.material3.FilterChip(
+                        selected = mode == FillMode.Text,
+                        onClick = { mode = FillMode.Text },
+                        label = { Text("Text") },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    androidx.compose.material3.TextButton(onClick = {
+                        val s = readClipboard()?.trim().orEmpty()
+                        if (s.isEmpty()) return@TextButton
+                        when (mode) {
+                            FillMode.Fill -> fillValue = s.take(2).uppercase()
+                            FillMode.Write -> writeValue = s.uppercase()
+                            FillMode.Text -> textValue = s
+                        }
+                    }) { Text("Paste") }
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = value,
                     onValueChange = { s ->
-                        val up = s.uppercase()
-                        if (mode == FillMode.Fill) fillValue = up else writeValue = up
+                        when (mode) {
+                            FillMode.Fill -> fillValue = s.uppercase()
+                            FillMode.Write -> writeValue = s.uppercase()
+                            FillMode.Text -> textValue = s
+                        }
                     },
                     singleLine = mode == FillMode.Fill,
                     maxLines = if (mode == FillMode.Fill) 1 else 6,
                     label = {
-                        Text(if (mode == FillMode.Fill) "Byte (00..FF)" else "Hex bytes (e.g. DE AD BE EF)")
+                        Text(
+                            when (mode) {
+                                FillMode.Fill -> "Byte (00..FF)"
+                                FillMode.Write -> "Hex bytes (e.g. DE AD BE EF)"
+                                FillMode.Text -> "Text (UTF-8)"
+                            }
+                        )
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (mode == FillMode.Write && selectionSize > 0) {
+                if (mode != FillMode.Fill && selectionSize > 0) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         if (truncated)
@@ -181,8 +230,19 @@ fun FillSelectionDialog(
             TextButton(
                 enabled = valid,
                 onClick = {
-                    val bytes = parseHexBytes(cleaned) ?: return@TextButton
-                    if (mode == FillMode.Fill) onFillByte(bytes[0]) else onWriteBytes(bytes)
+                    when (mode) {
+                        FillMode.Fill -> {
+                            val bytes = parseHexBytes(cleaned) ?: return@TextButton
+                            onFillByte(bytes[0])
+                        }
+                        FillMode.Write -> {
+                            val bytes = parseHexBytes(cleaned) ?: return@TextButton
+                            onWriteBytes(bytes)
+                        }
+                        FillMode.Text -> {
+                            onWriteBytes(textValue.toByteArray(Charsets.UTF_8))
+                        }
+                    }
                 },
             ) { Text("Apply") }
         },
@@ -190,7 +250,7 @@ fun FillSelectionDialog(
     )
 }
 
-enum class FillMode { Fill, Write }
+enum class FillMode { Fill, Write, Text }
 
 private fun parseHexBytes(cleaned: String): ByteArray? {
     if (cleaned.isEmpty() || cleaned.length % 2 != 0) return null

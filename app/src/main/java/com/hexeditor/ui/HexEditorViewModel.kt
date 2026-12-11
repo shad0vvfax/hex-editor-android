@@ -11,12 +11,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.hexeditor.data.BitOps
 import com.hexeditor.data.Bookmarks
 import com.hexeditor.data.ChunkCache
 import com.hexeditor.data.DataInspector
 import com.hexeditor.data.EditBuffer
 import com.hexeditor.data.Field
 import com.hexeditor.data.FileTemplate
+import com.hexeditor.data.Hashes
 import com.hexeditor.data.HexFile
 import com.hexeditor.data.InspectedValues
 import com.hexeditor.data.Search
@@ -387,6 +389,54 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         refreshInspector()
     }
 
+    /** Apply a BitOps transform to the current selection as one undo step. */
+    fun bitOpOnSelection(
+        kind: BitOps.Kind,
+        key: ByteArray = ByteArray(0),
+        shift: Int = 1,
+    ) = viewModelScope.launch {
+        val range = selectionRange ?: return@launch
+        val f = file ?: return@launch
+        val length = (range.last - range.first + 1).toInt()
+        if (length == 0) return@launch
+        val originals = withContext(Dispatchers.IO) {
+            val d = f.read(range.first, length)
+            edits.applyTo(d, range.first)
+            d
+        }
+        val transformed = BitOps.apply(originals, kind, key, shift)
+        val triples = ArrayList<Triple<Long, Byte, Byte>>(length)
+        for (i in 0 until length) {
+            triples.add(Triple(range.first + i, transformed[i], originals[i]))
+        }
+        val change = edits.setBatch(triples)
+        dirty = edits.isDirty
+        revision++
+        if (change != null) {
+            var patched = false
+            for (op in change.ops) if (cache.patchByte(op.offset, op.to)) patched = true
+            if (patched) cacheVersion = cache.version
+        }
+        refreshInspector()
+    }
+
+    /**
+     * Compute hashes (CRC32/MD5/SHA-1/SHA-256) over [range] or the whole
+     * file when [range] is null, streaming through the edit overlay.
+     */
+    suspend fun computeHashes(range: LongRange? = null): Hashes.Result? {
+        val f = file ?: return null
+        val r = range ?: 0L..(fileSize - 1)
+        if (r.first > r.last) return null
+        return withContext(Dispatchers.IO) {
+            Hashes.compute(r) { off, len ->
+                val d = f.read(off, len)
+                edits.applyTo(d, off)
+                d
+            }
+        }
+    }
+
     /** Copy the current selection to the clipboard as "AA BB CC …". */
     fun copySelectionAsHex() = viewModelScope.launch {
         val range = selectionRange ?: return@launch
@@ -410,6 +460,47 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
             .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("hex", sb.toString()))
         toast = "Copied $length byte${if (length == 1) "" else "s"}"
+    }
+
+    /**
+     * Write the current selection (or whole file if no selection) into
+     * a file in the app's cache dir and return an ACTION_SEND Intent
+     * for the Android share sheet. Null if the file is unavailable.
+     */
+    suspend fun buildShareIntent(): Intent? {
+        val f = file ?: return null
+        val range = selectionRange ?: 0L..(fileSize - 1)
+        if (range.first > range.last) return null
+        val cacheDir = java.io.File(getApplication<Application>().cacheDir, "share").apply { mkdirs() }
+        val baseName = fileName.ifBlank { "export" }
+        val outName = if (selectionRange != null)
+            "${baseName}.0x${range.first.toString(16).uppercase()}-0x${range.last.toString(16).uppercase()}.bin"
+        else "${baseName}.copy"
+        val outFile = java.io.File(cacheDir, outName)
+        withContext(Dispatchers.IO) {
+            outFile.outputStream().use { os ->
+                var off = range.first
+                val chunk = 64 * 1024
+                while (off <= range.last) {
+                    val want = minOf(chunk.toLong(), range.last - off + 1).toInt()
+                    val d = f.read(off, want)
+                    if (d.isEmpty()) break
+                    edits.applyTo(d, off)
+                    os.write(d)
+                    off += d.size
+                }
+            }
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            getApplication(),
+            "${getApplication<Application>().packageName}.fileprovider",
+            outFile,
+        )
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
     }
 
     fun gotoOffset(input: String): Boolean {
