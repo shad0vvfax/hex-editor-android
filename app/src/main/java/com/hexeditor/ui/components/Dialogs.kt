@@ -202,42 +202,83 @@ private fun parseHexBytes(cleaned: String): ByteArray? {
     return out
 }
 
+/**
+ * Combined app settings. For now: hex font size + bytes-per-row.
+ * Bytes-per-row "Auto" lets the grid pick the largest row that fits the
+ * viewport; a fixed value is honoured even if it needs horizontal scroll.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun FontSizeDialog(
-    current: Int,
-    min: Int,
-    max: Int,
+fun SettingsDialog(
+    currentFont: Int,
+    minFont: Int,
+    maxFont: Int,
+    bprChoices: List<Int>,
+    currentBpr: Int?,                 // null = Auto
     onDismiss: () -> Unit,
-    onApply: (Int) -> Unit,
+    onApply: (fontSize: Int, bytesPerRow: Int?) -> Unit,
 ) {
-    var value by remember { mutableStateOf(current.toFloat()) }
+    var fontValue by remember { mutableStateOf(currentFont.toFloat()) }
+    var bprValue by remember { mutableStateOf(currentBpr) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Hex font size") },
+        title = { Text("Settings") },
         text = {
             Column {
+                Text(
+                    "Hex font size",
+                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                )
+                Spacer(Modifier.height(4.dp))
                 Text(
                     "Sample  00 01 02  ABCDEF",
                     style = androidx.compose.material3.MaterialTheme.typography.bodyMedium.copy(
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        fontSize = value.toInt().sp,
+                        fontSize = fontValue.toInt().sp,
                     ),
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${value.toInt()} sp", modifier = Modifier.width(52.dp))
+                    Text("${fontValue.toInt()} sp", modifier = Modifier.width(52.dp))
                     androidx.compose.material3.Slider(
-                        value = value,
-                        onValueChange = { value = it },
-                        valueRange = min.toFloat()..max.toFloat(),
-                        steps = (max - min - 1).coerceAtLeast(0),
+                        value = fontValue,
+                        onValueChange = { fontValue = it },
+                        valueRange = minFont.toFloat()..maxFont.toFloat(),
+                        steps = (maxFont - minFont - 1).coerceAtLeast(0),
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Bytes per row",
+                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                ) {
+                    androidx.compose.material3.FilterChip(
+                        selected = bprValue == null,
+                        onClick = { bprValue = null },
+                        label = { Text("Auto") },
+                    )
+                    for (n in bprChoices) {
+                        androidx.compose.material3.FilterChip(
+                            selected = bprValue == n,
+                            onClick = { bprValue = n },
+                            label = { Text(n.toString()) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Fixed rows larger than the screen enable horizontal scroll.",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onApply(value.toInt()) }) { Text("Apply") }
+            TextButton(onClick = { onApply(fontValue.toInt(), bprValue) }) { Text("Apply") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

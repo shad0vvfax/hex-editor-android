@@ -17,7 +17,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
@@ -65,8 +65,8 @@ import com.hexeditor.ui.components.InspectorPane
 import com.hexeditor.ui.components.EditByteDialog
 import com.hexeditor.data.UserPrefs
 import com.hexeditor.ui.components.FillSelectionDialog
-import com.hexeditor.ui.components.FontSizeDialog
 import com.hexeditor.ui.components.GotoDialog
+import com.hexeditor.ui.components.SettingsDialog
 import com.hexeditor.ui.components.HexGrid
 import com.hexeditor.ui.components.SearchBar
 import com.hexeditor.ui.components.SelectionBar
@@ -88,7 +88,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
     var showBookmarks by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showFill by remember { mutableStateOf(false) }
-    var showFontSize by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
     var pendingScroll by remember { mutableStateOf<Long?>(null) }
     var editingCursor by remember { mutableStateOf(0L) }
@@ -269,9 +269,12 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                             onClick = { vm.toggleEndianness(); showMenu = false },
                         )
                         DropdownMenuItem(
-                            text = { Text("Font size… (${vm.hexFontSize} sp)") },
-                            leadingIcon = { Icon(Icons.Default.FormatSize, null) },
-                            onClick = { showFontSize = true; showMenu = false },
+                            text = {
+                                val bprLabel = vm.bytesPerRowOverride?.toString() ?: "Auto"
+                                Text("Settings… (${vm.hexFontSize} sp, $bprLabel /row)")
+                            },
+                            leadingIcon = { Icon(Icons.Default.Settings, null) },
+                            onClick = { showSettings = true; showMenu = false },
                         )
                         DropdownMenuItem(
                             text = { Text("Templates…") },
@@ -313,6 +316,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                         revision = vm.revision,
                         cacheVersion = vm.cacheVersion,
                         fontSize = vm.hexFontSize,
+                        bytesPerRowOverride = vm.bytesPerRowOverride,
                         cacheSnapshot = { vm.snapshot() },
                         onTapByte = { off ->
                             if (vm.hasSelection) vm.extendSelection(off)
@@ -415,13 +419,19 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             onWriteBytes = { bytes -> vm.writeBytesIntoSelection(bytes); showFill = false },
         )
     }
-    if (showFontSize) {
-        FontSizeDialog(
-            current = vm.hexFontSize,
-            min = UserPrefs.MIN_FONT,
-            max = UserPrefs.MAX_FONT,
-            onDismiss = { showFontSize = false },
-            onApply = { v -> vm.changeHexFontSize(v); showFontSize = false },
+    if (showSettings) {
+        SettingsDialog(
+            currentFont = vm.hexFontSize,
+            minFont = UserPrefs.MIN_FONT,
+            maxFont = UserPrefs.MAX_FONT,
+            bprChoices = UserPrefs.BPR_CHOICES,
+            currentBpr = vm.bytesPerRowOverride,
+            onDismiss = { showSettings = false },
+            onApply = { fontSize, bpr ->
+                vm.changeHexFontSize(fontSize)
+                vm.changeBytesPerRowOverride(bpr)
+                showSettings = false
+            },
         )
     }
     if (showBookmarkAdd) {

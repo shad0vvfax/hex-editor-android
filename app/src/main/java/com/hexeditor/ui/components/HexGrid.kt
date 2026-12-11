@@ -126,6 +126,7 @@ fun HexGrid(
     revision: Int,
     cacheVersion: Int,
     fontSize: Int,
+    bytesPerRowOverride: Int?,
     cacheSnapshot: () -> ChunkCache.Snapshot,
     onTapByte: (offset: Long) -> Unit,
     onLongPressByte: (offset: Long) -> Unit,
@@ -158,8 +159,8 @@ fun HexGrid(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthDp = maxWidth.value
-        val bytesPerRow = remember(widthDp, offsetChars, charDp) {
-            chooseBytesPerRow(widthDp, offsetChars, charDp)
+        val bytesPerRow = remember(widthDp, offsetChars, charDp, bytesPerRowOverride) {
+            bytesPerRowOverride ?: chooseBytesPerRow(widthDp, offsetChars, charDp)
         }
         LaunchedEffect(bytesPerRow) { onBytesPerRowChanged(bytesPerRow) }
 

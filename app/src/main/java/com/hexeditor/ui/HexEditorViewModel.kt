@@ -99,10 +99,20 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
     var hexFontSize by mutableStateOf(prefs.hexFontSize)
         private set
 
+    /** User-chosen bytes-per-row, or null for auto-fit. */
+    var bytesPerRowOverride by mutableStateOf(prefs.bytesPerRowOverride)
+        private set
+
     fun changeHexFontSize(v: Int) {
         val clamped = v.coerceIn(UserPrefs.MIN_FONT, UserPrefs.MAX_FONT)
         hexFontSize = clamped
         prefs.hexFontSize = clamped
+    }
+
+    fun changeBytesPerRowOverride(v: Int?) {
+        val sanitized = if (v != null && v in UserPrefs.BPR_CHOICES) v else null
+        bytesPerRowOverride = sanitized
+        prefs.bytesPerRowOverride = sanitized
     }
 
     /** Read the selection as merged bytes (up to [maxBytes]) on IO. */
