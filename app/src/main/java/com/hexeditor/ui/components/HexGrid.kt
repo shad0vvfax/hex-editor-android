@@ -41,6 +41,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -62,36 +63,27 @@ private fun toAscii(b: Byte): Char {
     return if (c in 0x20..0x7E) c.toChar() else '·'
 }
 
-/** Approximate monospaced glyph width in dp for a given font size in sp. */
-private fun charDp(fontSize: Int): Float = fontSize * 0.6f
+private const val GROUP_SIZE = 8
 
 /**
- * Width of one hex byte "cell" for tap math, in dp. With the row rendered
- * as one monospaced Text (`"XX XX XX … "`), each byte takes 3 glyphs — two
- * hex digits + one trailing space.
+ * [charDp] is one monospaced glyph's width measured at the active font
+ * and density. Every length math (hex cell = 3 glyphs, ASCII cell = 1,
+ * group gap = 1) is expressed in units of charDp so the layout matches
+ * what the text renderer actually draws.
  */
-private fun byteCellWidth(fontSize: Int): Float = charDp(fontSize) * 3f
-
-/** Width of one ASCII cell. */
-private fun asciiCellWidth(fontSize: Int): Float = charDp(fontSize)
-
-private const val GROUP_SIZE = 8
-/** Extra blank glyph between 8-byte groups; width-matched to the cell math. */
-private val GroupGapDp: (Int) -> Float = { charDp(it) }
-
-private fun chooseBytesPerRow(availablePx: Float, offsetChars: Int, fontSize: Int): Int {
-    val offsetDp = offsetChars * charDp(fontSize) + 8f
+private fun chooseBytesPerRow(availableDp: Float, offsetChars: Int, charDp: Float): Int {
+    val offsetDp = offsetChars * charDp + 8f   // offset text + 6 dp spacer ≈ 8
     val gapBeforeAscii = 8f
-    val byteDp = byteCellWidth(fontSize)
-    val asciiDp = asciiCellWidth(fontSize)
+    val byteDp = 3f * charDp
+    val asciiDp = charDp
     val candidates = intArrayOf(16, 8, 4)
     for (n in candidates) {
         val groups = (n - 1) / GROUP_SIZE
         val needed = offsetDp +
             n * (byteDp + asciiDp) +
-            groups * GroupGapDp(fontSize) +
+            groups * charDp +
             gapBeforeAscii
-        if (needed <= availablePx) return n
+        if (needed <= availableDp) return n
     }
     return 4
 }
@@ -149,19 +141,27 @@ fun HexGrid(
         )
     }
 
+    // Measure the real width of one monospaced glyph at the active style.
+    // Everything downstream — bytes-per-row picker, tap-to-byte math —
+    // uses this instead of an approximation, so hit-testing lines up
+    // with what's actually drawn.
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val charPx = remember(fontSize, density) {
+        measurer.measure("0", monoStyle).size.width.toFloat()
+    }
+    val charDp = with(density) { charPx.toDp().value }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthDp = maxWidth.value
-        val bytesPerRow = remember(widthDp, offsetChars, fontSize) {
-            chooseBytesPerRow(widthDp, offsetChars, fontSize)
+        val bytesPerRow = remember(widthDp, offsetChars, charDp) {
+            chooseBytesPerRow(widthDp, offsetChars, charDp)
         }
         LaunchedEffect(bytesPerRow) { onBytesPerRowChanged(bytesPerRow) }
 
-        val byteCellDp = byteCellWidth(fontSize).dp
-        val asciiCellDp = asciiCellWidth(fontSize).dp
-        val density = LocalDensity.current
-        val cellPx = with(density) { byteCellDp.toPx() }
-        val asciiPx = with(density) { asciiCellDp.toPx() }
-        val gapPx = with(density) { GroupGapDp(fontSize).dp.toPx() }
+        val cellPx = 3f * charPx       // "XX " = 3 glyphs
+        val asciiPx = charPx
+        val gapPx = charPx             // extra " " at each group boundary
 
         val rowCount = ((fileSize + bytesPerRow - 1) / bytesPerRow).toInt().coerceAtLeast(0)
         val listState = rememberLazyListState()
