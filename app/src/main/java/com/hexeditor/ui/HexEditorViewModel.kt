@@ -19,6 +19,7 @@ import com.hexeditor.data.ChunkCache
 import com.hexeditor.data.DataInspector
 import com.hexeditor.data.EditBuffer
 import com.hexeditor.data.Field
+import com.hexeditor.data.FileDiff
 import com.hexeditor.data.FileTemplate
 import com.hexeditor.data.Hashes
 import com.hexeditor.data.HexFile
@@ -29,6 +30,7 @@ import com.hexeditor.data.Search
 import com.hexeditor.data.Templates
 import com.hexeditor.data.ThemeMode
 import com.hexeditor.data.UserPrefs
+import com.hexeditor.data.UserTemplates
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,6 +50,34 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
             bookmarksVersion++
             val u = currentUri ?: return@onChanged
             bookmarksStore.save(u, bookmarks.items)
+        }
+        reloadUserTemplates()
+    }
+
+    var userTemplates by mutableStateOf<List<UserTemplates.Loaded>>(emptyList())
+        private set
+
+    fun reloadUserTemplates() {
+        val loaded = UserTemplates.loadAll(getApplication())
+        userTemplates = loaded
+        Templates.user = loaded.map { it.template }
+    }
+
+    fun importUserTemplate(uri: Uri): Boolean {
+        return try {
+            val resolver = getApplication<Application>().contentResolver
+            val name = resolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+            } ?: uri.lastPathSegment ?: "template.hxt"
+            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return false
+            UserTemplates.install(getApplication(), name, bytes)
+            reloadUserTemplates()
+            toast = "Installed template: $name"
+            true
+        } catch (t: Throwable) {
+            toast = "Import failed: ${t.message}"
+            false
         }
     }
 
@@ -783,6 +813,23 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                 data
             }
             inspected = DataInspector.inspect(window, startOffset, littleEndian, selSize)
+        }
+    }
+
+    /**
+     * Diff this open file against the file at [other] without changing
+     * the main editor state. Caller is responsible for showing the
+     * result and jumping to offsets the user picks.
+     */
+    suspend fun diffAgainst(other: Uri): FileDiff.Summary? {
+        val a = file ?: return null
+        val resolver = getApplication<Application>().contentResolver
+        val bFile = withContext(Dispatchers.IO) { HexFile.open(resolver, other) }
+        val emptyEdits = EditBuffer()
+        return try {
+            FileDiff.compare(a, edits, bFile, emptyEdits)
+        } finally {
+            withContext(Dispatchers.IO) { try { bFile.close() } catch (_: Throwable) {} }
         }
     }
 

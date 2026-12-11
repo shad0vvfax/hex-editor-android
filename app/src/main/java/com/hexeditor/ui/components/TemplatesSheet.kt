@@ -33,6 +33,8 @@ import com.hexeditor.data.Templates
 @Composable
 fun TemplatesSheet(
     activeTemplateId: String?,
+    userTemplates: List<com.hexeditor.data.UserTemplates.Loaded> = emptyList(),
+    onImportTemplate: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxWidth().padding(16.dp),
@@ -44,14 +46,43 @@ fun TemplatesSheet(
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            "These parsers are compiled into the app. When you open a file, " +
-                "its first bytes are matched against each template's magic " +
-                "signature.",
+            "Built-in parsers are compiled into the app. You can also drop " +
+                "your own templates in the app's files/templates directory " +
+                "(*.hxt) or tap Import to copy one in.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "User templates (${userTemplates.size})",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.TextButton(onClick = onImportTemplate) { Text("Import…") }
+        }
+        if (userTemplates.isEmpty()) {
+            Text(
+                "None yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 180.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(userTemplates, key = { it.source.absolutePath }) { u ->
+                    TemplateCard(u.template, active = u.template.id == activeTemplateId)
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Text(
+            "Built-in templates",
+            style = MaterialTheme.typography.labelLarge,
+        )
         LazyColumn(
             modifier = Modifier.heightIn(max = 420.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),

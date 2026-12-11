@@ -116,10 +116,14 @@ object Templates {
     /** Enough header for every template's matcher: TAR needs 257, MBR 512, GPT 1024. */
     private const val HEADER_BYTES = 1024
 
+    /** User-loaded templates checked before the built-ins. */
+    @Volatile var user: List<FileTemplate> = emptyList()
+
     suspend fun detect(file: HexFile): FileTemplate? {
         val want = HEADER_BYTES.coerceAtMost(file.size.toInt().coerceAtLeast(0))
         if (want == 0) return null
         val header = withContext(Dispatchers.IO) { file.read(0L, want) }
+        user.firstOrNull { it.matches(header) }?.let { return it }
         return all.firstOrNull { it.matches(header) }
     }
 }

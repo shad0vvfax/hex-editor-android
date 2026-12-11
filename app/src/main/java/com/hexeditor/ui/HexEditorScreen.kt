@@ -132,6 +132,24 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri -> uri?.let(vm::save) }
 
+    val importTemplateLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let { vm.importUserTemplate(it) } }
+
+    var diffSummary by remember { mutableStateOf<com.hexeditor.data.FileDiff.Summary?>(null) }
+    var showDiff by remember { mutableStateOf(false) }
+    val diffLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            showDiff = true
+            diffSummary = null
+            scope.launch {
+                diffSummary = vm.diffAgainst(uri)
+            }
+        }
+    }
+
     val ctx = androidx.compose.ui.platform.LocalContext.current
     fun readClipboardText(): String? {
         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
@@ -391,6 +409,14 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text("Compare with another file…") },
+                            enabled = vm.fileSize > 0,
+                            onClick = {
+                                showMenu = false
+                                diffLauncher.launch(arrayOf("*/*"))
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text(if (vm.hasSelection) "Share selection…" else "Share file…") },
                             enabled = vm.fileSize > 0,
                             onClick = {
@@ -632,7 +658,25 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
             onDismissRequest = { showTemplates = false },
             sheetState = sheetState,
         ) {
-            TemplatesSheet(activeTemplateId = vm.template?.id)
+            TemplatesSheet(
+                activeTemplateId = vm.template?.id,
+                userTemplates = vm.userTemplates,
+                onImportTemplate = { importTemplateLauncher.launch(arrayOf("*/*")) },
+            )
+        }
+    }
+    if (showDiff) {
+        val sheetState = rememberModalBottomSheetState()
+        ModalBottomSheet(
+            onDismissRequest = { showDiff = false },
+            sheetState = sheetState,
+        ) {
+            com.hexeditor.ui.components.DiffSheet(
+                title = "Diff vs. other file",
+                summary = diffSummary,
+                onJump = { off -> vm.moveTo(off); pendingScroll = off; showDiff = false },
+                onClose = { showDiff = false },
+            )
         }
     }
 }
