@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
@@ -380,8 +382,8 @@ fun SettingsDialog(
 
 @Composable
 private fun Modifier.verticalScrollIfNeeded(): Modifier {
-    val state = androidx.compose.foundation.rememberScrollState()
-    return androidx.compose.foundation.verticalScroll(this, state)
+    val state = rememberScrollState()
+    return this.verticalScroll(state)
 }
 
 @Composable
