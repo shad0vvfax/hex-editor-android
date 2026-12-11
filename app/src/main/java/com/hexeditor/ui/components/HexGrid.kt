@@ -50,6 +50,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hexeditor.data.AsciiEncoding
+import com.hexeditor.data.ByteCharMap
 import com.hexeditor.data.ChunkCache
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,10 +64,7 @@ private fun toHexByte(b: Byte): String {
     return "${HEX[v ushr 4]}${HEX[v and 0xF]}"
 }
 
-private fun toAscii(b: Byte): Char {
-    val c = b.toInt() and 0xFF
-    return if (c in 0x20..0x7E) c.toChar() else '·'
-}
+private fun toAscii(b: Byte, enc: AsciiEncoding): Char = ByteCharMap.charOf(b, enc)
 
 private const val GROUP_SIZE = 8
 
@@ -162,6 +161,7 @@ fun HexGrid(
     cacheVersion: Int,
     fontSize: Int,
     bytesPerRowOverride: Int?,
+    asciiEncoding: AsciiEncoding,
     cacheSnapshot: () -> ChunkCache.Snapshot,
     onTapByte: (offset: Long) -> Unit,
     onLongPressByte: (offset: Long) -> Unit,
@@ -261,6 +261,7 @@ fun HexGrid(
                             monoStyle = monoStyle,
                             hexCharToByte = hexCharToByte,
                             asciiCharToByte = asciiCharToByte,
+                            asciiEncoding = asciiEncoding,
                             onTapByte = onTapByte,
                             onLongPressByte = onLongPressByte,
                         )
@@ -379,6 +380,7 @@ private fun HexRow(
     monoStyle: TextStyle,
     hexCharToByte: IntArray,
     asciiCharToByte: IntArray,
+    asciiEncoding: AsciiEncoding,
     onTapByte: (offset: Long) -> Unit,
     onLongPressByte: (offset: Long) -> Unit,
 ) {
@@ -445,7 +447,7 @@ private fun HexRow(
             val off = fileOffset + i
             val hasByte = off < fileSize
             val b = if (hasByte) snapshot.byteAt(off) else null
-            val ch = if (b != null) toAscii(b).toString()
+            val ch = if (b != null) toAscii(b, asciiEncoding).toString()
             else if (hasByte) "·"
             else " "
             val isCursor = hasByte && off == cursor

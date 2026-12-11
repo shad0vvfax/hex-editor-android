@@ -267,9 +267,8 @@ private fun parseHexBytes(cleaned: String): ByteArray? {
 }
 
 /**
- * Combined app settings. For now: hex font size + bytes-per-row.
- * Bytes-per-row "Auto" lets the grid pick the largest row that fits the
- * viewport; a fixed value is honoured even if it needs horizontal scroll.
+ * Combined app settings: hex font size, bytes-per-row, ASCII column
+ * encoding, and light/dark/system theme.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -279,20 +278,28 @@ fun SettingsDialog(
     maxFont: Int,
     bprChoices: List<Int>,
     currentBpr: Int?,                 // null = Auto
+    currentEncoding: com.hexeditor.data.AsciiEncoding,
+    currentTheme: com.hexeditor.data.ThemeMode,
     onDismiss: () -> Unit,
-    onApply: (fontSize: Int, bytesPerRow: Int?) -> Unit,
+    onApply: (
+        fontSize: Int,
+        bytesPerRow: Int?,
+        encoding: com.hexeditor.data.AsciiEncoding,
+        theme: com.hexeditor.data.ThemeMode,
+    ) -> Unit,
 ) {
     var fontValue by remember { mutableStateOf(currentFont.toFloat()) }
     var bprValue by remember { mutableStateOf(currentBpr) }
+    var encoding by remember { mutableStateOf(currentEncoding) }
+    var theme by remember { mutableStateOf(currentTheme) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Settings") },
         text = {
-            Column {
-                Text(
-                    "Hex font size",
-                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                )
+            androidx.compose.foundation.layout.Column(
+                Modifier.verticalScrollIfNeeded(),
+            ) {
+                Text("Hex font size", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Sample  00 01 02  ABCDEF",
@@ -312,11 +319,9 @@ fun SettingsDialog(
                         modifier = Modifier.weight(1f),
                     )
                 }
+
                 Spacer(Modifier.height(14.dp))
-                Text(
-                    "Bytes per row",
-                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                )
+                Text("Bytes per row", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
                 androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
@@ -334,18 +339,49 @@ fun SettingsDialog(
                         )
                     }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                Text("ASCII column encoding", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    "Fixed rows larger than the screen enable horizontal scroll.",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                ) {
+                    for (e in com.hexeditor.data.AsciiEncoding.values()) {
+                        androidx.compose.material3.FilterChip(
+                            selected = encoding == e,
+                            onClick = { encoding = e },
+                            label = { Text(e.label) },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text("Theme", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                ) {
+                    for (t in com.hexeditor.data.ThemeMode.values()) {
+                        androidx.compose.material3.FilterChip(
+                            selected = theme == t,
+                            onClick = { theme = t },
+                            label = { Text(t.label) },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onApply(fontValue.toInt(), bprValue) }) { Text("Apply") }
+            TextButton(onClick = { onApply(fontValue.toInt(), bprValue, encoding, theme) }) { Text("Apply") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun Modifier.verticalScrollIfNeeded(): Modifier {
+    val state = androidx.compose.foundation.rememberScrollState()
+    return this.then(androidx.compose.foundation.verticalScroll(state))
 }
 
 @Composable

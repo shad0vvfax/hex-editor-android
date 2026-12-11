@@ -79,6 +79,19 @@ import com.hexeditor.ui.components.TemplatesSheet
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
+    val wantDark = when (vm.themeMode) {
+        com.hexeditor.data.ThemeMode.LIGHT -> false
+        com.hexeditor.data.ThemeMode.DARK -> true
+        com.hexeditor.data.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
+    com.hexeditor.ui.theme.HexEditorTheme(darkTheme = wantDark) {
+        HexEditorScreenBody(vm)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HexEditorScreenBody(vm: HexEditorViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -375,7 +388,14 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (vm.fileSize == 0L) {
-                    EmptyState { openLauncher.launch(arrayOf("*/*")) }
+                    EmptyState(
+                        recent = vm.recentFiles,
+                        onOpen = { openLauncher.launch(arrayOf("*/*")) },
+                        onOpenRecent = { r ->
+                            runCatching { vm.open(android.net.Uri.parse(r.uri)) }
+                        },
+                        onClearRecent = { vm.clearRecentFiles() },
+                    )
                 } else {
                     HexGrid(
                         fileSize = vm.fileSize,
@@ -386,6 +406,7 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
                         cacheVersion = vm.cacheVersion,
                         fontSize = vm.hexFontSize,
                         bytesPerRowOverride = vm.bytesPerRowOverride,
+                        asciiEncoding = vm.asciiEncoding,
                         cacheSnapshot = { vm.snapshot() },
                         onTapByte = { off ->
                             if (vm.hasSelection) vm.extendSelection(off)
@@ -514,10 +535,14 @@ fun HexEditorScreen(vm: HexEditorViewModel = viewModel()) {
             maxFont = UserPrefs.MAX_FONT,
             bprChoices = UserPrefs.BPR_CHOICES,
             currentBpr = vm.bytesPerRowOverride,
+            currentEncoding = vm.asciiEncoding,
+            currentTheme = vm.themeMode,
             onDismiss = { showSettings = false },
-            onApply = { fontSize, bpr ->
+            onApply = { fontSize, bpr, enc, theme ->
                 vm.changeHexFontSize(fontSize)
                 vm.changeBytesPerRowOverride(bpr)
+                vm.changeAsciiEncoding(enc)
+                vm.changeThemeMode(theme)
                 showSettings = false
             },
         )
@@ -583,24 +608,43 @@ private fun humanSize(n: Long): String = when {
 }
 
 @Composable
-private fun EmptyState(onOpen: () -> Unit) {
+private fun EmptyState(
+    recent: List<com.hexeditor.data.RecentFile>,
+    onOpen: () -> Unit,
+    onOpenRecent: (com.hexeditor.data.RecentFile) -> Unit,
+    onClearRecent: () -> Unit,
+) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Top,
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
     ) {
+        Spacer(Modifier.padding(16.dp))
+        Text("Hex Editor", style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.padding(4.dp))
         Text(
-            "Hex Editor",
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "Open a file to start. Supports search (hex/text), byte-level editing, data inspector, bookmarks, undo/redo.",
+            "Open a file to start.",
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.padding(8.dp))
         IconButton(onClick = onOpen) {
             Icon(Icons.Default.FileOpen, "Open file")
+        }
+        if (recent.isNotEmpty()) {
+            Spacer(Modifier.padding(16.dp))
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Recent", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                androidx.compose.material3.TextButton(onClick = onClearRecent) { Text("Clear") }
+            }
+            Spacer(Modifier.padding(4.dp))
+            Column(Modifier.fillMaxWidth()) {
+                for (r in recent) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { onOpenRecent(r) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
         }
     }
 }

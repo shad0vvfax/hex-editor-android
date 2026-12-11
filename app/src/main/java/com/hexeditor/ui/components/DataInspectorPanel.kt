@@ -132,6 +132,21 @@ fun DataInspectorPanel(
         LabeledLine("UTF-8", inspected.utf8)
         LabeledLine("UTF-16", inspected.utf16)
 
+        Spacer(Modifier.height(6.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(6.dp))
+        LabeledLine("Unix s", inspected.unixEpochSec)
+        LabeledLine("Unix ms", inspected.unixEpochMs)
+        LabeledLine("FILETIME", inspected.winFiletime)
+        LabeledLine("DOS dt", inspected.dosDateTime)
+        LabeledLine("Mac s", inspected.macEpochSec)
+
+        Spacer(Modifier.height(6.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(6.dp))
+        LabeledLine("GUID win", inspected.guidWindows)
+        LabeledLine("GUID can", inspected.guidCanonical)
+
         if (inspected.selectionSize > 0) {
             Spacer(Modifier.height(6.dp))
             HorizontalDivider()

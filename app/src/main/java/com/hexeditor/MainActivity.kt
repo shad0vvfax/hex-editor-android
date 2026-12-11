@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelProvider
 import com.hexeditor.ui.HexEditorScreen
 import com.hexeditor.ui.HexEditorViewModel
-import com.hexeditor.ui.theme.HexEditorTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,11 +21,11 @@ class MainActivity : ComponentActivity() {
 
         intent?.let { consumeViewIntent(it, vm) }
 
+        // Theme is applied from inside HexEditorScreen so the ViewModel's
+        // chosen ThemeMode can drive it reactively.
         setContent {
-            HexEditorTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    HexEditorScreen(vm)
-                }
+            Surface(Modifier.fillMaxSize()) {
+                HexEditorScreen(vm)
             }
         }
     }

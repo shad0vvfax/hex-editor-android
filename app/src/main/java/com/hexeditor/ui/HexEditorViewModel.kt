@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.hexeditor.data.AsciiEncoding
 import com.hexeditor.data.BitOps
 import com.hexeditor.data.Bookmarks
 import com.hexeditor.data.ChunkCache
@@ -21,8 +22,10 @@ import com.hexeditor.data.FileTemplate
 import com.hexeditor.data.Hashes
 import com.hexeditor.data.HexFile
 import com.hexeditor.data.InspectedValues
+import com.hexeditor.data.RecentFile
 import com.hexeditor.data.Search
 import com.hexeditor.data.Templates
+import com.hexeditor.data.ThemeMode
 import com.hexeditor.data.UserPrefs
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +120,35 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         prefs.bytesPerRowOverride = sanitized
     }
 
+    var asciiEncoding by mutableStateOf(prefs.asciiEncoding)
+        private set
+
+    fun changeAsciiEncoding(e: AsciiEncoding) {
+        asciiEncoding = e
+        prefs.asciiEncoding = e
+    }
+
+    var themeMode by mutableStateOf(prefs.themeMode)
+        private set
+
+    fun changeThemeMode(m: ThemeMode) {
+        themeMode = m
+        prefs.themeMode = m
+    }
+
+    var recentFiles by mutableStateOf(prefs.recentFiles)
+        private set
+
+    fun clearRecentFiles() {
+        prefs.clearRecent()
+        recentFiles = emptyList()
+    }
+
+    private fun recordRecent(uri: Uri, name: String) {
+        prefs.pushRecent(uri.toString(), name)
+        recentFiles = prefs.recentFiles
+    }
+
     /** Read the selection as merged bytes (up to [maxBytes]) on IO. */
     suspend fun readSelectionBytes(maxBytes: Int = 1024): ByteArray {
         val f = file ?: return ByteArray(0)
@@ -161,6 +193,7 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
                     getApplication<Application>().contentResolver
                         .takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 } catch (_: Throwable) { }
+                recordRecent(uri, it.displayName)
             }
         } catch (t: Throwable) {
             toast = "Failed to open: ${t.message}"
