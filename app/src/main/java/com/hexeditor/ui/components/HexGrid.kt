@@ -34,11 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -69,9 +71,8 @@ private const val GROUP_SIZE = 8
 
 /**
  * [charDp] is one monospaced glyph's width measured at the active font
- * and density. Every length math (hex cell = 3 glyphs, ASCII cell = 1,
- * group gap = 1) is expressed in units of charDp so the layout matches
- * what the text renderer actually draws.
+ * and density. Used ONLY for picking bytes-per-row and the total row
+ * width in dp; the per-byte tap test uses the real TextLayoutResult.
  */
 private fun chooseBytesPerRow(availableDp: Float, offsetChars: Int, charDp: Float): Int {
     val candidates = intArrayOf(16, 8, 4)
@@ -84,7 +85,7 @@ private fun chooseBytesPerRow(availableDp: Float, offsetChars: Int, charDp: Floa
 /**
  * Exact width of a fully-populated hex row in dp, incl. row padding.
  * Hex and ASCII cells are both 3 glyphs wide so column i of ASCII
- * sits directly under column i of hex — same per-byte math on both.
+ * sits directly under column i of hex.
  */
 private fun rowContentWidthDp(bytesPerRow: Int, offsetChars: Int, charDp: Float): Float {
     val rowPadding = 12f          // horizontal = 6.dp each side
@@ -92,30 +93,64 @@ private fun rowContentWidthDp(bytesPerRow: Int, offsetChars: Int, charDp: Float)
     val gapBeforeAscii = 8f
     val cellDp = 3f * charDp
     val groups = (bytesPerRow - 1) / GROUP_SIZE
-    // Each strip (hex + ASCII) has the same per-byte width + group-gap pattern.
+    // Both strips have identical per-byte width + group-gap pattern.
     val stripDp = bytesPerRow * cellDp + groups * charDp
     return rowPadding + offsetDp + gapBeforeAscii + 2f * stripDp
 }
 
-/** Return the byte index inside a hex row for an x-pixel offset. */
-private fun hexIndexFromX(x: Float, cellPx: Float, gapPx: Float, n: Int): Int {
-    var remaining = x
+/**
+ * Pre-compute char-index → byte-index for a hex row of [n] bytes.
+ * Byte visual = "XX" (2 chars) separated by 1 space (plus one extra at
+ * every group boundary). Separators map to the byte that precedes them
+ * so tapping in a gap still falls to a sensible byte.
+ */
+private fun buildHexCharToByte(n: Int): IntArray {
+    val out = ArrayList<Int>(n * 4)
     for (i in 0 until n) {
-        if (i > 0 && i % GROUP_SIZE == 0) {
-            if (remaining < gapPx) return (i - 1).coerceAtLeast(0)
-            remaining -= gapPx
-        }
-        if (remaining < cellPx) return i
-        remaining -= cellPx
+        if (i > 0) out.add(i - 1)                       // separator after byte i-1
+        if (i > 0 && i % GROUP_SIZE == 0) out.add(i - 1)
+        out.add(i)                                      // "X"
+        out.add(i)                                      // "X"
     }
-    return n - 1
+    return out.toIntArray()
 }
 
+/**
+ * Pre-compute char-index → byte-index for an ASCII row of [n] bytes.
+ * Byte visual = 1 char, separator = 2 chars (keeps columns aligned
+ * with the hex strip), plus 1 extra at each group boundary.
+ */
+private fun buildAsciiCharToByte(n: Int): IntArray {
+    val out = ArrayList<Int>(n * 4)
+    for (i in 0 until n) {
+        if (i > 0) { out.add(i - 1); out.add(i - 1) }   // 2-char separator
+        if (i > 0 && i % GROUP_SIZE == 0) out.add(i - 1)
+        out.add(i)                                      // the glyph
+    }
+    return out.toIntArray()
+}
+
+/**
+ * Look the tapped byte up through the actual rendered text. Correct
+ * regardless of font metrics or sub-pixel rounding, because it asks
+ * Compose which character sits under the touch and maps that character
+ * back to its byte via the precomputed table.
+ */
+private fun byteAtPosition(
+    layout: TextLayoutResult?,
+    mapping: IntArray,
+    pos: Offset,
+    fallbackByte: Int,
+): Int {
+    if (layout == null || mapping.isEmpty()) return fallbackByte
+    val char = layout.getOffsetForPosition(pos).coerceIn(0, mapping.size - 1)
+    return mapping[char]
+}
 
 /**
  * Lazy-rendered hex grid. Rows read synchronously from a cache snapshot;
- * each row owns at most two pointer-input scopes (hex + ASCII) instead
- * of one per byte, which keeps touch dispatch cheap during fast scroll.
+ * each row owns two pointer-input scopes (hex + ASCII) instead of one
+ * per byte, which keeps touch dispatch cheap during fast scroll.
  */
 @Composable
 fun HexGrid(
@@ -146,10 +181,8 @@ fun HexGrid(
         )
     }
 
-    // Measure the real width of one monospaced glyph at the active style.
-    // Everything downstream — bytes-per-row picker, tap-to-byte math —
-    // uses this instead of an approximation, so hit-testing lines up
-    // with what's actually drawn.
+    // charDp is an estimate used for width-fit picks only; tap math
+    // bypasses it entirely by reading the real TextLayoutResult.
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val charPx = remember(fontSize, density) {
@@ -164,9 +197,10 @@ fun HexGrid(
         }
         LaunchedEffect(bytesPerRow) { onBytesPerRowChanged(bytesPerRow) }
 
-        val cellPx = 3f * charPx       // "XX " = 3 glyphs; one ASCII char + 2 spaces = 3 glyphs
-        val asciiPx = cellPx           // ASCII column i sits directly under hex column i
-        val gapPx = charPx             // extra " " at each group boundary
+        // char → byte mapping is the same for every row at a given bpr,
+        // so compute once and share.
+        val hexCharToByte = remember(bytesPerRow) { buildHexCharToByte(bytesPerRow) }
+        val asciiCharToByte = remember(bytesPerRow) { buildAsciiCharToByte(bytesPerRow) }
 
         val rowCount = ((fileSize + bytesPerRow - 1) / bytesPerRow).toInt().coerceAtLeast(0)
         val listState = rememberLazyListState()
@@ -191,11 +225,11 @@ fun HexGrid(
                 }
         }
 
-        // If the row's content doesn't fit the viewport (big fonts), the
-        // LazyColumn is wrapped in a horizontally scrollable Box and
-        // given a fixed row-content width; the vertical scrollbar
-        // lives outside that scroll so it stays pinned to the right.
-        val scrollbarReserveDp = 28f   // must match HexScrollbar's own width
+        // If the row's content doesn't fit the viewport (big fonts), wrap
+        // the LazyColumn in a horizontally scrollable Box and give it a
+        // fixed row width; the vertical scrollbar lives outside that
+        // scroll so it stays pinned to the right.
+        val scrollbarReserveDp = 28f
         val contentViewportDp = (widthDp - scrollbarReserveDp).coerceAtLeast(0f)
         val neededRowDp = rowContentWidthDp(bytesPerRow, offsetChars, charDp)
         val needsHScroll = neededRowDp > contentViewportDp
@@ -225,13 +259,11 @@ fun HexGrid(
                             searchHighlight = searchHighlight,
                             snapshot = snap,
                             monoStyle = monoStyle,
-                            cellPx = cellPx,
-                            asciiPx = asciiPx,
-                            gapPx = gapPx,
+                            hexCharToByte = hexCharToByte,
+                            asciiCharToByte = asciiCharToByte,
                             onTapByte = onTapByte,
                             onLongPressByte = onLongPressByte,
                         )
-                        // Silence "unused" without rendering it
                         @Suppress("UNUSED_EXPRESSION") revision
                     }
                 }
@@ -283,7 +315,7 @@ private fun BoxScope.HexScrollbar(
         modifier = Modifier
             .align(Alignment.CenterEnd)
             .fillMaxHeight()
-            .width(28.dp)   // wider tap target
+            .width(28.dp)
             .onSizeChanged { trackHeightPx = it.height.toFloat() }
             .pointerInput(rowCount, trackHeightPx) {
                 if (trackHeightPx <= 0f) return@pointerInput
@@ -303,7 +335,6 @@ private fun BoxScope.HexScrollbar(
                 }
             },
     ) {
-        // Track (full height, right-aligned).
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
@@ -311,7 +342,6 @@ private fun BoxScope.HexScrollbar(
                 .width(8.dp)
                 .background(trackColor, RoundedCornerShape(4.dp))
         )
-        // Thumb.
         Box(
             Modifier
                 .align(Alignment.TopEnd)
@@ -347,9 +377,8 @@ private fun HexRow(
     searchHighlight: LongRange?,
     snapshot: ChunkCache.Snapshot,
     monoStyle: TextStyle,
-    cellPx: Float,
-    asciiPx: Float,
-    gapPx: Float,
+    hexCharToByte: IntArray,
+    asciiCharToByte: IntArray,
     onTapByte: (offset: Long) -> Unit,
     onLongPressByte: (offset: Long) -> Unit,
 ) {
@@ -372,9 +401,7 @@ private fun HexRow(
         withStyle(SpanStyle(color = onSurfaceVariant)) { append(offsetLabel) }
     }
 
-    // Build the whole hex row as a single AnnotatedString. Each byte is
-    // two hex glyphs followed by a space (plus one more space at the
-    // group boundary) so the layout aligns with cellPx / gapPx.
+    // Hex strip: each byte = "XX", 1-char separator, extra space at group boundaries.
     val hexText = buildAnnotatedString {
         for (i in 0 until bytesPerRow) {
             if (i > 0) append(' ')
@@ -409,10 +436,8 @@ private fun HexRow(
         }
     }
 
-    // Build ASCII row with the same per-byte spacing as the hex strip so
-    // column i of ASCII sits directly under column i of hex. Each byte
-    // takes one visible glyph and the two spaces that follow are outside
-    // the span, matching how hex uses "XX" + " " for a 3-glyph cell.
+    // ASCII strip: each byte = 1 char, 2-char separator; column i aligns
+    // with hex column i so a 3-glyph cell is the tap unit for both strips.
     val asciiText = buildAnnotatedString {
         for (i in 0 until bytesPerRow) {
             if (i > 0) append("  ")
@@ -441,6 +466,10 @@ private fun HexRow(
         }
     }
 
+    // Capture each BasicText's layout for pixel-accurate hit testing.
+    var hexLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var asciiLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+
     Row(
         Modifier
             .fillMaxWidth()
@@ -453,15 +482,16 @@ private fun HexRow(
         BasicText(
             text = hexText,
             style = monoStyle,
-            modifier = Modifier.pointerInput(bytesPerRow, fileOffset, fileSize, cellPx, gapPx) {
+            onTextLayout = { hexLayout = it },
+            modifier = Modifier.pointerInput(bytesPerRow, fileOffset, fileSize) {
                 detectTapGestures(
                     onTap = { pos ->
-                        val idx = hexIndexFromX(pos.x, cellPx, gapPx, bytesPerRow)
+                        val idx = byteAtPosition(hexLayout, hexCharToByte, pos, bytesPerRow - 1)
                         val off = fileOffset + idx
                         if (off < fileSize) onTapByte(off)
                     },
                     onLongPress = { pos ->
-                        val idx = hexIndexFromX(pos.x, cellPx, gapPx, bytesPerRow)
+                        val idx = byteAtPosition(hexLayout, hexCharToByte, pos, bytesPerRow - 1)
                         val off = fileOffset + idx
                         if (off < fileSize) onLongPressByte(off)
                     },
@@ -472,15 +502,16 @@ private fun HexRow(
         BasicText(
             text = asciiText,
             style = monoStyle,
-            modifier = Modifier.pointerInput(bytesPerRow, fileOffset, fileSize, asciiPx, gapPx) {
+            onTextLayout = { asciiLayout = it },
+            modifier = Modifier.pointerInput(bytesPerRow, fileOffset, fileSize) {
                 detectTapGestures(
                     onTap = { pos ->
-                        val idx = hexIndexFromX(pos.x, asciiPx, gapPx, bytesPerRow)
+                        val idx = byteAtPosition(asciiLayout, asciiCharToByte, pos, bytesPerRow - 1)
                         val off = fileOffset + idx
                         if (off < fileSize) onTapByte(off)
                     },
                     onLongPress = { pos ->
-                        val idx = hexIndexFromX(pos.x, asciiPx, gapPx, bytesPerRow)
+                        val idx = byteAtPosition(asciiLayout, asciiCharToByte, pos, bytesPerRow - 1)
                         val off = fileOffset + idx
                         if (off < fileSize) onLongPressByte(off)
                     },
