@@ -356,10 +356,6 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
                             onClick = { showBookmarks = true; showMenu = false },
                         )
                         DropdownMenuItem(
-                            text = { Text(if (vm.littleEndian) "Endianness: LE → BE" else "Endianness: BE → LE") },
-                            onClick = { vm.toggleEndianness(); showMenu = false },
-                        )
-                        DropdownMenuItem(
                             text = { Text("Settings…") },
                             leadingIcon = { Icon(Icons.Default.Settings, null) },
                             onClick = { showSettings = true; showMenu = false },
