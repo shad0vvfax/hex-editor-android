@@ -1,6 +1,7 @@
 package com.hexeditor.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -155,6 +156,13 @@ private fun HexEditorScreenBody(vm: HexEditorViewModel) {
         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
             as? android.content.ClipboardManager ?: return
         cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+    }
+
+    // Back button closes the open file and returns to the recents screen
+    // instead of exiting the whole app. Only armed while a file is open
+    // so an empty-state back press still exits normally.
+    BackHandler(enabled = vm.fileSize > 0) {
+        vm.closeFile()
     }
 
     // Snackbar toasts

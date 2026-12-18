@@ -1,5 +1,6 @@
 package com.hexeditor.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -77,6 +78,9 @@ private fun toHexByte(b: Byte): String {
 @Composable
 fun DiffScreen(vm: HexEditorViewModel, onBack: () -> Unit) {
     val summary = vm.diffSummary
+    // Back button exits diff mode first; the main screen's BackHandler
+    // then takes over and closes the file if back is pressed again.
+    BackHandler { onBack() }
     Scaffold(
         topBar = {
             TopAppBar(

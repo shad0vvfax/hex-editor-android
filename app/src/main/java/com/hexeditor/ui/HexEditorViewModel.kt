@@ -246,6 +246,43 @@ class HexEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Close the open file and return to the empty state. Used by the
+     * system back button so a back press doesn't exit the whole app.
+     */
+    fun closeFile() {
+        if (diffMode) exitDiff()
+        cacheFillJob?.cancel(); cacheFillJob = null
+        templateJob?.cancel(); templateJob = null
+        inspectJob?.cancel(); inspectJob = null
+        try { file?.close() } catch (_: Throwable) {}
+        file = null
+        // Skip the save-on-change round-trip while we tear the list down.
+        val cb = bookmarks.onChanged
+        bookmarks.onChanged = null
+        bookmarks.replaceAll(emptyList())
+        bookmarks.onChanged = cb
+        currentUri = null
+        edits.clearDirty()
+        cache.invalidate()
+        fileName = ""
+        fileSize = 0L
+        writable = false
+        cursor = 0L
+        dirty = false
+        selectionAnchor = null
+        selectionEnd = null
+        searchHighlight = null
+        inspected = null
+        template = null
+        templateFields = emptyList()
+        templateBusy = false
+        revision++
+        cacheVersion = cache.version
+        bookmarksVersion++
+        pendingFillStart = -1L
+    }
+
     /** Blocking read of a window. Call off the main thread. Used by edit/save paths. */
     suspend fun readWindow(offset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {
         val f = file ?: return@withContext ByteArray(0)
