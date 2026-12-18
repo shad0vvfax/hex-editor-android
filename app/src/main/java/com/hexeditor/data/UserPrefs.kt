@@ -15,14 +15,21 @@ class UserPrefs(ctx: Context) {
             sp.edit().putInt(KEY_FONT, value.coerceIn(MIN_FONT, MAX_FONT)).apply()
         }
 
-    /** User-chosen bytes-per-row. Null = auto-fit. */
+    /** User-chosen bytes-per-row. [DEFAULT_BPR] on first launch, or
+     *  null if the user explicitly picked auto-fit (stored as -1). */
     var bytesPerRowOverride: Int?
         get() {
-            val v = sp.getInt(KEY_BPR, 0)
-            return if (v in BPR_CHOICES) v else null
+            val v = sp.getInt(KEY_BPR, DEFAULT_BPR)
+            return when {
+                v < 0 -> null
+                v in BPR_CHOICES -> v
+                else -> DEFAULT_BPR
+            }
         }
         set(value) {
-            val v = if (value != null && value in BPR_CHOICES) value else 0
+            val v = if (value == null) -1
+            else if (value in BPR_CHOICES) value
+            else DEFAULT_BPR
             sp.edit().putInt(KEY_BPR, v).apply()
         }
 
@@ -69,9 +76,10 @@ class UserPrefs(ctx: Context) {
         private const val KEY_ENC = "ascii_encoding"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_RECENT = "recent_files"
-        const val DEFAULT_FONT = 16
+        const val DEFAULT_FONT = 15
         const val MIN_FONT = 10
         const val MAX_FONT = 22
+        const val DEFAULT_BPR = 8
         const val RECENT_LIMIT = 12
 
         val BPR_CHOICES = listOf(4, 8, 16, 24, 32)
