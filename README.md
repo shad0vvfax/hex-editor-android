@@ -10,9 +10,11 @@ A fast, modern hex editor for Android, built with Kotlin and Jetpack Compose.
   you "Open with" from a file manager). Recent files are remembered on
   the empty-state screen.
 - **Hex + ASCII view** in parallel columns with the cursor highlighted
-  across both. Bytes-per-row auto-fits (16 / 8 / 4) or can be pinned in
-  Settings; the font size and ASCII encoding (printable, Latin-1,
-  CP437) are configurable too.
+  across both. Bytes-per-row defaults to 8 and can be switched to 4,
+  16, or auto-fit in Settings; the font size and ASCII encoding
+  (printable, Latin-1, CP437) are configurable too.
+- **Back button** closes the open file and returns to the recent-files
+  screen; a second back press exits.
 - **Material 3 theme** — System / Light / Dark, chosen in Settings.
 - **Entropy minimap** painted alongside the scrollbar — cool colours for
   low-entropy stretches, warm for high.
@@ -71,7 +73,8 @@ reference.
 ### Analysis
 
 - **Hashes** of selection or file — CRC32, MD5, SHA-1, SHA-256.
-- **Byte histogram** of selection or file.
+- **Byte histogram** of selection or file, with Log-scale and
+  Ignore-0x00 toggles for NUL-heavy binaries.
 - **Full-screen side-by-side diff** against another file — read-only,
   with differing bytes tinted red (A) and green (B), next/previous
   change navigation, and its own sliding chunk cache so fling is as
